@@ -1,0 +1,19 @@
+# Dependencies & builds
+node_modules/
+dist/
+
+# Environment & credentials
+.env
+.env.local
+.env.*.local
+.clasprc.json
+
+# Private backend & sensitive docs (kept local only)
+BACK/
+DOCS/VARS.MD
+DOCS/vars.md
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

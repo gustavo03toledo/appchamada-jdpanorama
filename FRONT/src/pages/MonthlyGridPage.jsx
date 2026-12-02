@@ -1,0 +1,892 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Printer,
+  Save,
+  FileText,
+  CalendarOff,
+  Search,
+  Loader2,
+  RotateCcw,
+  Trash2,
+  Users,
+  TrendingUp,
+  AlertCircle,
+  ExternalLink,
+  CalendarPlus
+} from 'lucide-react';
+import { api } from '../services/api';
+import { useApp } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { CertificateModal } from '../components/CertificateModal';
+import { NoClassDayModal } from '../components/NoClassDayModal';
+import {
+  formatDateBr,
+  formatDayMonth,
+  formatMonthLabel,
+  getMonthKeyFromDate,
+  getNearestBusinessDay,
+  getTodayIso,
+  isStudentBlockedOnDate
+} from '../utils/dateUtils';
+
+const CYCLE_ORDER = ['', 'C', 'F', 'A'];
+
+function nextCycleCode(current) {
+  const idx = CYCLE_ORDER.indexOf(current || '');
+  return CYCLE_ORDER[(idx + 1) % CYCLE_ORDER.length];
+}
+
+export function MonthlyGridPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { toast } = useToast();
+  const {
+    months,
+    classes,
+    noClassDays,
+    initialLoading,
+    refreshMonths,
+    refreshNoClassDays
+  } = useApp();
+
+  const [selectedMonth, setSelectedMonth] = useState(
+    () => searchParams.get('month') || ''
+  );
+  const [selectedClass, setSelectedClass] = useState(
+    () => searchParams.get('class') || ''
+  );
+
+  const [loadingGrid, setLoadingGrid] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  // Dados carregados da API
+  const [gridData, setGridData] = useState(null);
+  // Mapa de edições pendentes: key `${studentName}__${dateIso}` -> 'C' | 'F' | 'A' | ''
+  const [pendingEdits, setPendingEdits] = useState({});
+
+  // Filtros Desktop
+  const [search, setSearch] = useState('');
+  const [quickFilter, setQuickFilter] = useState('all'); // 'all' | 'absences' | 'certificates' | 'moved'
+
+  // Modais
+  const [certModalOpen, setCertModalOpen] = useState(false);
+  const [noClassModalOpen, setNoClassModalOpen] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState(null);
+  const [certToDelete, setCertToDelete] = useState(null);
+
+  // Define seleções iniciais automaticamente quando meses e turmas carregam
+  useEffect(() => {
+    if (!selectedMonth && months.length > 0) {
+      setSelectedMonth(months[0].monthKey);
+    }
+  }, [months, selectedMonth]);
+
+  useEffect(() => {
+    if (!selectedClass && classes.length > 0) {
+      setSelectedClass(classes[0].name);
+    }
+  }, [classes, selectedClass]);
+
+  // Mantém URL sincronizada
+  useEffect(() => {
+    if (selectedMonth && selectedClass) {
+      setSearchParams(
+        { month: selectedMonth, class: selectedClass },
+        { replace: true }
+      );
+    }
+  }, [selectedMonth, selectedClass, setSearchParams]);
+
+  const dirtyCount = Object.keys(pendingEdits).length;
+
+  useEffect(() => {
+    if (dirtyCount === 0) return;
+    const handler = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirtyCount]);
+
+  const fetchGrid = useCallback(async (monthKey, className) => {
+    if (!monthKey || !className) return;
+    setLoadingGrid(true);
+    setLoadError('');
+    setPendingEdits({});
+
+    try {
+      const data = await api.getAttendance(monthKey, className);
+      setGridData(data);
+    } catch (err) {
+      setGridData(null);
+      setLoadError(err.message || 'Erro ao carregar a grade mensal.');
+    } finally {
+      setLoadingGrid(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedMonth && selectedClass) {
+      fetchGrid(selectedMonth, selectedClass);
+    }
+  }, [selectedMonth, selectedClass, fetchGrid]);
+
+  // Alunos com registros mesclados (original + edições pendentes) e totais recalculados
+  const computedStudents = useMemo(() => {
+    if (!gridData?.students) return [];
+    const days = gridData.businessDays || [];
+
+    return gridData.students.map((st) => {
+      let presences = 0;
+      let absences = 0;
+      let certificates = 0;
+      const mergedRecords = {};
+
+      for (const d of days) {
+        const key = `${st.name}__${d.date}`;
+        const val =
+          pendingEdits[key] !== undefined
+            ? pendingEdits[key]
+            : st.records?.[d.date] || '';
+        if (val) mergedRecords[d.date] = val;
+        if (val === 'C') presences++;
+        else if (val === 'F') absences++;
+        else if (val === 'A') certificates++;
+      }
+
+      return {
+        ...st,
+        mergedRecords,
+        computedTotals: { presences, absences, certificates }
+      };
+    });
+  }, [gridData, pendingEdits]);
+
+  // Aplica filtros discretos na visão Desktop (na impressão, mostramos todos os alunos da turma)
+  const filteredStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return computedStudents.filter((st) => {
+      if (q && !st.name.toLowerCase().includes(q) && !String(st.number).includes(q)) {
+        return false;
+      }
+      if (quickFilter === 'absences') return st.computedTotals.absences >= 3;
+      if (quickFilter === 'certificates') return st.computedTotals.certificates > 0;
+      if (quickFilter === 'moved') return !!st.movCode;
+      return true;
+    });
+  }, [computedStudents, search, quickFilter]);
+
+  // Cards de resumo da turma no mês
+  const classStats = useMemo(() => {
+    let totalC = 0;
+    let totalF = 0;
+    let totalA = 0;
+    let movedCount = 0;
+
+    computedStudents.forEach((st) => {
+      totalC += st.computedTotals.presences;
+      totalF += st.computedTotals.absences;
+      totalA += st.computedTotals.certificates;
+      if (st.movCode) movedCount++;
+    });
+
+    const totalMarks = totalC + totalF + totalA;
+    const rate = totalMarks > 0 ? Math.round(((totalC + totalA) / totalMarks) * 100) : null;
+
+    return {
+      totalStudents: computedStudents.length,
+      activeStudents: Math.max(0, computedStudents.length - movedCount),
+      movedCount,
+      totalC,
+      totalF,
+      totalA,
+      rate
+    };
+  }, [computedStudents]);
+
+  function requestSwitch(field, value) {
+    if (dirtyCount > 0) {
+      setPendingSwitch({ field, value });
+      return;
+    }
+    if (field === 'month') setSelectedMonth(value);
+    if (field === 'class') setSelectedClass(value);
+  }
+
+  function confirmSwitch() {
+    if (!pendingSwitch) return;
+    const { field, value } = pendingSwitch;
+    setPendingSwitch(null);
+    setPendingEdits({});
+    if (field === 'month') setSelectedMonth(value);
+    if (field === 'class') setSelectedClass(value);
+  }
+
+  function handleCellClick(student, day) {
+    if (day.isNoClass || isStudentBlockedOnDate(student, day.date)) return;
+
+    const key = `${student.name}__${day.date}`;
+    const original = student.records?.[day.date] || '';
+    const current = pendingEdits[key] !== undefined ? pendingEdits[key] : original;
+    const next = nextCycleCode(current);
+
+    setPendingEdits((prev) => {
+      const copy = { ...prev };
+      if (next === original) {
+        delete copy[key];
+      } else {
+        copy[key] = next;
+      }
+      return copy;
+    });
+  }
+
+  async function handleSaveEdits() {
+    if (dirtyCount === 0 || saving || !gridData) return;
+
+    const studentByName = {};
+    gridData.students.forEach((st) => {
+      studentByName[st.name] = st;
+    });
+
+    const updates = Object.entries(pendingEdits).map(([key, status]) => {
+      const [studentName, date] = key.split('__');
+      return {
+        studentNumber: studentByName[studentName]?.number,
+        studentName,
+        date,
+        status
+      };
+    });
+
+    setSaving(true);
+    try {
+      const res = await api.saveAttendance({
+        monthKey: selectedMonth,
+        className: selectedClass,
+        updates
+      });
+      toast.success(
+        `${res?.savedCount ?? updates.length} ${
+          (res?.savedCount ?? updates.length) === 1 ? 'alteração salva' : 'alterações salvas'
+        } com sucesso.`
+      );
+      await fetchGrid(selectedMonth, selectedClass);
+    } catch (err) {
+      toast.error(err.message || 'Erro ao salvar alterações.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteCertificate() {
+    if (!certToDelete?.id) return;
+    try {
+      await api.deleteCertificate({ id: certToDelete.id, clearCells: true });
+      toast.success('Atestado removido com sucesso.');
+      setCertToDelete(null);
+      await fetchGrid(selectedMonth, selectedClass);
+    } catch (err) {
+      toast.error(err.message || 'Erro ao remover atestado.');
+    }
+  }
+
+  function handlePrint() {
+    if (dirtyCount > 0) {
+      toast.warning('Salve as alterações pendentes antes de imprimir para manter a planilha sincronizada.');
+    }
+    window.print();
+  }
+
+  const businessDays = gridData?.businessDays || [];
+  const certificates = gridData?.certificates || [];
+  const monthNoClassDays = gridData?.noClassDays || [];
+  const defaultModalDate = useMemo(() => {
+    const today = getNearestBusinessDay(getTodayIso());
+    if (selectedMonth && getMonthKeyFromDate(today) === selectedMonth) {
+      return today;
+    }
+    return businessDays[0]?.date || today;
+  }, [selectedMonth, businessDays]);
+
+  return (
+    <div className="space-y-4">
+      {/* Cabeçalho exclusivo para Impressão (A4 Paisagem) */}
+      <div className="print-only border-b-2 border-slate-900 pb-2 mb-3">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
+              EM Jardim Panorama — Controle de Frequência Escolar
+            </p>
+            <h1 className="text-base font-extrabold text-slate-950 leading-tight mt-0.5">
+              TURMA: {selectedClass} &nbsp;•&nbsp; {formatMonthLabel(selectedMonth).toUpperCase()}
+            </h1>
+          </div>
+          <div className="text-right text-[9px] text-slate-700">
+            <p className="font-bold">Emitido em: {formatDateBr(getTodayIso())}</p>
+            <p>
+              Legenda:{' '}
+              <strong className="text-emerald-800">C</strong> = Presença &nbsp;|&nbsp;{' '}
+              <strong className="text-red-700">F</strong> = Falta &nbsp;|&nbsp;{' '}
+              <strong className="text-blue-700">A</strong> = Atestado &nbsp;|&nbsp; Cinza =
+              Movimentado &nbsp;|&nbsp; Amarelo = Sem Aula
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Cabeçalho e Controles Desktop (ocultos na impressão) */}
+      <div className="no-print flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-slate-900">Grade Mensal</h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Clique em qualquer célula liberada para alternar <strong>C → F → A</strong> e salve em lote.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCertModalOpen(true)}
+            disabled={!gridData}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold transition disabled:opacity-50"
+          >
+            <FileText className="w-4 h-4" />
+            <span>Atestado</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setNoClassModalOpen(true)}
+            disabled={!selectedMonth}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold transition disabled:opacity-50"
+          >
+            <CalendarOff className="w-4 h-4" />
+            <span>Sem Aula</span>
+          </button>
+
+          {gridData?.month?.spreadsheetUrl && (
+            <a
+              href={gridData.month.spreadsheetUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold transition"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>Sheets</span>
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={!gridData}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Imprimir Lista de Chamada</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Seletores de Mês e Turma + Barra de Salvamento (no-print) */}
+      <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-end gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Mês
+            </label>
+            <select
+              value={selectedMonth}
+              onChange={(e) => requestSwitch('month', e.target.value)}
+              disabled={months.length === 0}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+            >
+              {months.length === 0 ? (
+                <option value="">Nenhum mês gerado</option>
+              ) : (
+                months.map((m) => (
+                  <option key={m.monthKey} value={m.monthKey}>
+                    {m.label} ({m.monthKey})
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Turma
+            </label>
+            <select
+              value={selectedClass}
+              onChange={(e) => requestSwitch('class', e.target.value)}
+              disabled={classes.length === 0}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+            >
+              {classes.length === 0 ? (
+                <option value="">Carregando turmas...</option>
+              ) : (
+                classes.map((cls) => (
+                  <option key={cls.name} value={cls.name}>
+                    {cls.name} ({cls.studentCount} alunos)
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+        </div>
+
+        {dirtyCount > 0 && (
+          <div className="flex items-center gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+            <button
+              type="button"
+              onClick={() => setPendingEdits({})}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Descartar</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveEdits}
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>
+                {saving
+                  ? 'Salvando...'
+                  : `Salvar (${dirtyCount} ${dirtyCount === 1 ? 'alteração' : 'alterações'})`}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Estado sem meses criados */}
+      {!initialLoading && months.length === 0 && (
+        <div className="no-print bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+          <CalendarPlus className="w-10 h-10 text-slate-300 mx-auto" />
+          <h2 className="text-base font-bold text-slate-900">Nenhum mês gerado ainda</h2>
+          <p className="text-sm text-slate-500 max-w-md mx-auto">
+            Acesse a aba <strong>Meses</strong> para criar a planilha do mês atual e começar a
+            visualizar a grade completa.
+          </p>
+        </div>
+      )}
+
+      {/* Erro ao carregar grade */}
+      {loadError && (
+        <div className="no-print rounded-2xl border border-red-200 bg-red-50 p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-red-800 text-sm font-semibold">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchGrid(selectedMonth, selectedClass)}
+            className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold shrink-0"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
+      {/* Cards Resumidos + Filtros Discretos (no-print) */}
+      {gridData && !loadingGrid && (
+        <>
+          <div className="no-print grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                <span>Alunos</span>
+                <Users className="w-4 h-4 text-slate-400" />
+              </div>
+              <p className="text-2xl font-extrabold text-slate-900 mt-1">
+                {classStats.totalStudents}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {classStats.activeStudents} ativos
+                {classStats.movedCount > 0 ? ` • ${classStats.movedCount} mov.` : ''}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                <span>Frequência</span>
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
+              </div>
+              <p className="text-2xl font-extrabold text-emerald-700 mt-1">
+                {classStats.rate !== null ? `${classStats.rate}%` : '—'}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {classStats.totalC} presenças registradas
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-red-100 p-3.5 shadow-sm">
+              <div className="flex items-center justify-between text-xs font-bold text-red-700">
+                <span>Faltas (F)</span>
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+              </div>
+              <p className="text-2xl font-extrabold text-red-700 mt-1">{classStats.totalF}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Total no mês</p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-blue-100 p-3.5 shadow-sm">
+              <div className="flex items-center justify-between text-xs font-bold text-blue-700">
+                <span>Atestados (A)</span>
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+              </div>
+              <p className="text-2xl font-extrabold text-blue-700 mt-1">{classStats.totalA}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {certificates.length}{' '}
+                {certificates.length === 1 ? 'registro de atestado' : 'registros de atestado'}
+              </p>
+            </div>
+          </div>
+
+          {/* Barra de Filtros Discretos */}
+          <div className="no-print flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar aluno por nome ou nº..."
+                className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-slate-900"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: 'Todos' },
+                { id: 'absences', label: '3+ Faltas' },
+                { id: 'certificates', label: 'Com Atestados' },
+                { id: 'moved', label: 'Movimentados' }
+              ].map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setQuickFilter(chip.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${
+                    quickFilter === chip.id
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Loading da Grade */}
+      {loadingGrid && (
+        <div className="no-print bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+          <Loader2 className="w-7 h-7 text-slate-400 animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-slate-600">Carregando grade mensal...</p>
+        </div>
+      )}
+
+      {/* Tabela Mensal Completa (Desktop + Impressão A4 Paisagem) */}
+      {gridData && !loadingGrid && (
+        <>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs print-table">
+                <thead>
+                  <tr className="bg-slate-900 text-white print:bg-slate-200 print:text-slate-950">
+                    <th className="sticky left-0 z-20 bg-slate-900 print:static print:bg-slate-200 px-2 py-2.5 text-center font-bold border-r border-slate-700 w-9">
+                      Nº
+                    </th>
+                    <th className="sticky left-9 z-20 bg-slate-900 print:static print:bg-slate-200 px-3 py-2.5 text-left font-bold border-r border-slate-700 min-w-[200px] print:min-w-[140px]">
+                      ALUNO
+                    </th>
+                    <th className="px-2 py-2.5 text-center font-bold border-r border-slate-700 min-w-[96px] print:min-w-[68px]">
+                      MOV
+                    </th>
+                    {businessDays.map((day) => (
+                      <th
+                        key={day.date}
+                        title={day.isNoClass ? `Sem aula: ${day.noClassReason}` : `${day.label} (${day.weekday})`}
+                        className={`px-1 py-1.5 text-center font-bold border-r border-slate-700 min-w-[36px] print:min-w-0 ${
+                          day.isNoClass
+                            ? 'bg-amber-600 text-white print:bg-amber-200 print:text-amber-950'
+                            : ''
+                        }`}
+                      >
+                        <div className="leading-tight">{day.label}</div>
+                        <div className="text-[10px] print:text-[7.5px] font-normal opacity-80">
+                          {day.weekday}
+                        </div>
+                      </th>
+                    ))}
+                    <th className="px-2 py-2 text-center font-bold bg-blue-700 text-white print:bg-blue-100 print:text-blue-900 border-r border-blue-800 w-12">
+                      ATEST.
+                    </th>
+                    <th className="px-2 py-2 text-center font-bold bg-emerald-700 text-white print:bg-emerald-100 print:text-emerald-900 border-r border-emerald-800 w-12">
+                      PRES.
+                    </th>
+                    <th className="px-2 py-2 text-center font-bold bg-red-700 text-white print:bg-red-100 print:text-red-900 w-12">
+                      FALTAS
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-200">
+                  {/* Na tela respeita filtro; na impressão mostramos filteredStudents (se o usuário não filtrou, são todos) */}
+                  {filteredStudents.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={businessDays.length + 6}
+                        className="p-8 text-center text-slate-500 font-semibold"
+                      >
+                        Nenhum aluno corresponde ao filtro selecionado.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredStudents.map((st, rowIdx) => {
+                      const zebra = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70';
+
+                      return (
+                        <tr key={`${st.number}_${st.name}`} className={zebra}>
+                          <td
+                            className={`sticky left-0 z-10 ${zebra} print:static px-2 py-1.5 text-center font-bold text-slate-600 border-r border-slate-200`}
+                          >
+                            {st.number}
+                          </td>
+
+                          <td
+                            className={`sticky left-9 z-10 ${zebra} print:static px-3 py-1.5 font-semibold text-slate-900 border-r border-slate-200 whitespace-nowrap`}
+                          >
+                            {st.name}
+                          </td>
+
+                          <td
+                            className={`px-2 py-1.5 text-center border-r border-slate-200 whitespace-nowrap ${
+                              st.movLabel ? 'bg-slate-100 text-slate-700 font-bold text-[10px]' : 'text-slate-300'
+                            }`}
+                          >
+                            {st.movLabel || '—'}
+                          </td>
+
+                          {businessDays.map((day) => {
+                            const blocked = isStudentBlockedOnDate(st, day.date);
+                            const key = `${st.name}__${day.date}`;
+                            const isDirty = pendingEdits[key] !== undefined;
+                            const code = st.mergedRecords[day.date] || '';
+
+                            let cellClass = 'text-slate-400 hover:bg-slate-100 cursor-pointer';
+                            if (day.isNoClass) {
+                              cellClass = 'bg-amber-100/80 text-amber-800 cursor-not-allowed';
+                            } else if (blocked) {
+                              cellClass = 'bg-slate-200/80 text-slate-400 cursor-not-allowed';
+                            } else if (code === 'F') {
+                              cellClass = 'bg-red-50 text-red-700 font-extrabold hover:bg-red-100 cursor-pointer';
+                            } else if (code === 'A') {
+                              cellClass = 'bg-blue-50 text-blue-700 font-extrabold hover:bg-blue-100 cursor-pointer';
+                            } else if (code === 'C') {
+                              cellClass = 'bg-emerald-50/50 text-emerald-700 font-bold hover:bg-emerald-100/70 cursor-pointer';
+                            }
+
+                            return (
+                              <td
+                                key={day.date}
+                                onClick={() => handleCellClick(st, day)}
+                                title={
+                                  day.isNoClass
+                                    ? `Sem aula: ${day.noClassReason}`
+                                    : blocked
+                                      ? `Bloqueado (${st.movLabel})`
+                                      : `${st.name} — ${day.label}: clique para alternar`
+                                }
+                                className={`px-1 py-1.5 text-center border-r border-slate-200 select-none transition ${cellClass} ${
+                                  isDirty ? 'ring-2 ring-inset ring-slate-900/50 print:ring-0' : ''
+                                }`}
+                              >
+                                {day.isNoClass ? (
+                                  <span className="text-[9px] font-bold opacity-70">—</span>
+                                ) : blocked ? (
+                                  <span className="text-[9px] opacity-40">×</span>
+                                ) : (
+                                  code
+                                )}
+                              </td>
+                            );
+                          })}
+
+                          <td className="px-2 py-1.5 text-center font-extrabold text-blue-700 bg-blue-50/60 border-r border-slate-200">
+                            {st.computedTotals.certificates}
+                          </td>
+                          <td className="px-2 py-1.5 text-center font-extrabold text-emerald-700 bg-emerald-50/60 border-r border-slate-200">
+                            {st.computedTotals.presences}
+                          </td>
+                          <td className="px-2 py-1.5 text-center font-extrabold text-red-700 bg-red-50/60">
+                            {st.computedTotals.absences}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Bloco de Observações de Atestados e Dias Sem Aula (Desktop + Rodapé da Impressão) */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 print:grid-cols-2 print:gap-3 print:mt-3 print-avoid-break">
+            {/* Atestados do Mês */}
+            <div className="lg:col-span-2 print:col-span-1 bg-white rounded-2xl border border-slate-200 p-4 print:p-2.5 print:rounded-none print:border-slate-400 shadow-sm print:shadow-none">
+              <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-100 print:border-slate-300">
+                <h2 className="text-sm print:text-[10px] font-extrabold text-slate-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-blue-600 no-print" />
+                  <span>Observações de Atestados ({certificates.length})</span>
+                </h2>
+              </div>
+
+              {certificates.length === 0 ? (
+                <p className="text-xs print:text-[9px] text-slate-500">
+                  Nenhum atestado registrado para esta turma neste mês.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100 print:divide-slate-200">
+                  {certificates.map((cert) => (
+                    <li
+                      key={cert.id}
+                      className="py-2 print:py-1 flex items-start justify-between gap-2 text-xs print:text-[8.5px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900">
+                          {cert.studentName}{' '}
+                          <span className="font-semibold text-blue-700">
+                            ({cert.daysCount} {cert.daysCount === 1 ? 'dia' : 'dias'} a partir de{' '}
+                            {cert.startDateBr || formatDateBr(cert.startDate)})
+                          </span>
+                        </p>
+                        <p className="text-slate-600 mt-0.5">
+                          Dias marcados:{' '}
+                          <strong className="text-slate-800">
+                            {(cert.appliedDatesBr || (cert.appliedDates || []).map(formatDayMonth)).join(', ')}
+                          </strong>
+                          {cert.note ? ` — Obs: ${cert.note}` : ''}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setCertToDelete(cert)}
+                        className="no-print p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0 transition"
+                        title="Remover atestado"
+                        aria-label="Remover atestado"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Dias Sem Aula do Mês */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 print:p-2.5 print:rounded-none print:border-slate-400 shadow-sm print:shadow-none">
+              <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-100 print:border-slate-300">
+                <h2 className="text-sm print:text-[10px] font-extrabold text-slate-900 flex items-center gap-2">
+                  <CalendarOff className="w-4 h-4 text-amber-600 no-print" />
+                  <span>Dias Sem Aula ({monthNoClassDays.length})</span>
+                </h2>
+              </div>
+
+              {monthNoClassDays.length === 0 ? (
+                <p className="text-xs print:text-[9px] text-slate-500">
+                  Nenhum dia sem aula registrado neste mês.
+                </p>
+              ) : (
+                <ul className="space-y-1.5 text-xs print:text-[8.5px]">
+                  {monthNoClassDays.map((nc) => (
+                    <li key={nc.id} className="flex items-start gap-2">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold shrink-0">
+                        {formatDayMonth(nc.date)}
+                      </span>
+                      <span className="text-slate-700">
+                        <strong>{nc.reason}</strong>{' '}
+                        <span className="text-slate-500">
+                          ({nc.scope === 'GERAL' ? 'Escola toda' : nc.className})
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {/* Rodapé de assinaturas exclusivo da impressão */}
+          <div className="print-only mt-5 pt-4 grid grid-cols-2 gap-12 text-center text-[9px] text-slate-700 print-avoid-break">
+            <div>
+              <div className="border-t border-slate-500 pt-1">Professor(a) Responsável</div>
+            </div>
+            <div>
+              <div className="border-t border-slate-500 pt-1">Secretaria / Direção Escolar</div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Modais */}
+      <CertificateModal
+        open={certModalOpen}
+        className={selectedClass}
+        students={gridData?.students || []}
+        defaultDate={defaultModalDate}
+        noClassDays={noClassDays}
+        onClose={() => setCertModalOpen(false)}
+        onSuccess={() => fetchGrid(selectedMonth, selectedClass)}
+      />
+
+      <NoClassDayModal
+        open={noClassModalOpen}
+        date={defaultModalDate}
+        className={selectedClass}
+        onClose={() => setNoClassModalOpen(false)}
+        onSuccess={async () => {
+          await refreshNoClassDays();
+          await fetchGrid(selectedMonth, selectedClass);
+        }}
+      />
+
+      <ConfirmModal
+        open={!!pendingSwitch}
+        title="Alterações não salvas"
+        description="Você editou células na grade mensal sem salvar. Deseja descartar essas alterações?"
+        confirmLabel="Descartar e trocar"
+        cancelLabel="Continuar editando"
+        danger
+        onConfirm={confirmSwitch}
+        onCancel={() => setPendingSwitch(null)}
+      />
+
+      <ConfirmModal
+        open={!!certToDelete}
+        title="Remover atestado"
+        description={
+          certToDelete
+            ? `Deseja remover o atestado de ${certToDelete.studentName} e limpar as marcações "A" correspondentes na planilha?`
+            : ''
+        }
+        confirmLabel="Remover atestado"
+        cancelLabel="Cancelar"
+        danger
+        onConfirm={handleDeleteCertificate}
+        onCancel={() => setCertToDelete(null)}
+      />
+    </div>
+  );
+}
