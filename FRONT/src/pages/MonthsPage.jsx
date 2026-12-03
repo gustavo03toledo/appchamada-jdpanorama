@@ -11,6 +11,7 @@ import {
   Trash2,
   Building2,
   Users,
+  Clock,
   Plus
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -46,6 +47,7 @@ export function MonthsPage() {
   // Estado: Dias Sem Aula
   const [ncDate, setNcDate] = useState(() => getNearestBusinessDay(getTodayIso()));
   const [ncScope, setNcScope] = useState('GERAL');
+  const [ncPeriod, setNcPeriod] = useState('Manhã');
   const [ncClassName, setNcClassName] = useState('');
   const [ncReason, setNcReason] = useState('');
   const [savingNoClass, setSavingNoClass] = useState(false);
@@ -135,6 +137,7 @@ export function MonthsPage() {
         date: ncDate,
         scope: ncScope,
         className: ncScope === 'TURMA' ? ncClassName : '',
+        period: ncScope === 'PERIODO' ? ncPeriod : '',
         reason: ncReason.trim()
       });
       await refreshNoClassDays();
@@ -302,7 +305,8 @@ export function MonthsPage() {
               {[
                 { id: 'ALL', label: 'Todos' },
                 { id: 'GERAL', label: 'Geral' },
-                { id: 'TURMA', label: 'Por Turma' }
+                { id: 'PERIODO', label: 'Período' },
+                { id: 'TURMA', label: 'Turma' }
               ].map((opt) => (
                 <button
                   key={opt.id}
@@ -355,9 +359,29 @@ export function MonthsPage() {
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
               >
                 <option value="GERAL">Geral (Escola toda)</option>
+                <option value="PERIODO">Período (Manhã / Tarde...)</option>
                 <option value="TURMA">Turma específica</option>
               </select>
             </div>
+
+            {ncScope === 'PERIODO' && (
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                  Período
+                </label>
+                <select
+                  value={ncPeriod}
+                  onChange={(e) => setNcPeriod(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  required
+                >
+                  <option value="Manhã">Manhã</option>
+                  <option value="Tarde">Tarde</option>
+                  <option value="Noite">Noite</option>
+                  <option value="Integral">Integral</option>
+                </select>
+              </div>
+            )}
 
             {ncScope === 'TURMA' && (
               <div>
@@ -379,7 +403,7 @@ export function MonthsPage() {
               </div>
             )}
 
-            <div className={ncScope === 'TURMA' ? '' : 'lg:col-span-2'}>
+            <div className={ncScope === 'GERAL' ? 'lg:col-span-2' : ''}>
               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
                 Motivo
               </label>
@@ -446,6 +470,11 @@ export function MonthsPage() {
                         <>
                           <Building2 className="w-3.5 h-3.5 text-slate-400" />
                           <span>Escola toda (Geral)</span>
+                        </>
+                      ) : item.scope === 'PERIODO' ? (
+                        <>
+                          <Clock className="w-3.5 h-3.5 text-amber-500" />
+                          <span>Período: {item.period || item.className}</span>
                         </>
                       ) : (
                         <>

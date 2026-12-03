@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CalendarOff, X, Loader2, Building2, Users, AlertTriangle } from 'lucide-react';
+import { CalendarOff, X, Loader2, Building2, Users, Clock, AlertTriangle } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
-import { formatFullDateLabel, getNearestBusinessDay, getTodayIso, isWeekend } from '../utils/dateUtils';
+import {
+  extractClassPeriod,
+  formatFullDateLabel,
+  getNearestBusinessDay,
+  getTodayIso,
+  isWeekend
+} from '../utils/dateUtils';
 
 const QUICK_REASONS = [
   'Feriado',
@@ -11,6 +17,8 @@ const QUICK_REASONS = [
   'Conselho de Classe',
   'Falta de Água / Energia'
 ];
+
+const PERIOD_OPTIONS = ['Manhã', 'Tarde', 'Noite', 'Integral'];
 
 export function NoClassDayModal({
   open,
@@ -22,7 +30,8 @@ export function NoClassDayModal({
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState(date || getNearestBusinessDay(getTodayIso()));
   const [reason, setReason] = useState('');
-  const [scope, setScope] = useState('TURMA');
+  const [scope, setScope] = useState('TURMA'); // 'TURMA' | 'PERIODO' | 'GERAL'
+  const [period, setPeriod] = useState('Manhã');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -30,6 +39,8 @@ export function NoClassDayModal({
       setSelectedDate(date || getNearestBusinessDay(getTodayIso()));
       setReason('');
       setScope(className ? 'TURMA' : 'GERAL');
+      const detected = className ? extractClassPeriod(className) : 'Manhã';
+      setPeriod(PERIOD_OPTIONS.includes(detected) ? detected : 'Manhã');
     }
   }, [open, className, date]);
 
@@ -58,12 +69,15 @@ export function NoClassDayModal({
         date: selectedDate,
         reason: reason.trim(),
         scope,
-        className: scope === 'TURMA' ? className : ''
+        className: scope === 'TURMA' ? className : '',
+        period: scope === 'PERIODO' ? period : ''
       });
       toast.success(
         scope === 'GERAL'
-          ? 'Dia marcado como Sem Aula para toda a escola.'
-          : `Dia marcado como Sem Aula para ${className}.`
+          ? 'Sem aula salvo para toda a escola.'
+          : scope === 'PERIODO'
+            ? `Sem aula salvo para o período da ${period}.`
+            : `Sem aula salvo para ${className}.`
       );
       onSuccess?.(res);
       onClose();
@@ -91,7 +105,7 @@ export function NoClassDayModal({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900">Marcar Dia Sem Aula</h2>
-              <p className="text-xs text-slate-500 font-medium">
+              <p className="text-xs text-slate-500 font-medium capitalize">
                 {selectedDate ? formatFullDateLabel(selectedDate) : 'Escolha o dia'}
               </p>
             </div>
@@ -110,73 +124,101 @@ export function NoClassDayModal({
         <div className="p-5 space-y-4 overflow-y-auto">
           {/* Escolha da Data */}
           <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-              Dia sem aula
-            </label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Data</label>
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
               required
             />
             {weekend && (
               <p className="mt-1.5 text-xs font-semibold text-amber-800 flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>Essa data cai em fim de semana (já não há aula). Escolha um dia útil.</span>
+                <span>Fim de semana — escolha um dia útil.</span>
               </p>
             )}
           </div>
 
-          {/* Escopo */}
+          {/* Escopo: Turma / Período / Escola toda */}
           <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-2">
-              Vale para:
-            </label>
-            <div className="grid grid-cols-2 gap-2.5">
+            <label className="block text-xs font-semibold text-slate-600 mb-2">Vale para</label>
+            <div className={`grid gap-2 ${className ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {className && (
                 <button
                   type="button"
                   onClick={() => setScope('TURMA')}
-                  className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 ${
+                  className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-1 ${
                     scope === 'TURMA'
                       ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-200'
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <Users className="w-4 h-4" />
-                  <span className="text-xs font-bold">Só esta turma</span>
-                  <span className="text-[11px] opacity-80 truncate">{className}</span>
+                  <span className="text-xs font-bold">Turma</span>
+                  <span className="text-[10px] opacity-80 truncate">{className}</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setScope('PERIODO')}
+                className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-1 ${
+                  scope === 'PERIODO'
+                    ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-200'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span className="text-xs font-bold">Período</span>
+                <span className="text-[10px] opacity-80">Manhã / Tarde</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setScope('GERAL')}
-                className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 ${
+                className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-1 ${
                   scope === 'GERAL'
                     ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-200'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                } ${!className ? 'col-span-2' : ''}`}
+                }`}
               >
                 <Building2 className="w-4 h-4" />
-                <span className="text-xs font-bold">Escola toda</span>
-                <span className="text-[11px] opacity-80">Todas as turmas</span>
+                <span className="text-xs font-bold">Geral</span>
+                <span className="text-[10px] opacity-80">Escola toda</span>
               </button>
             </div>
+
+            {scope === 'PERIODO' && (
+              <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {PERIOD_OPTIONS.map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setPeriod(opt)}
+                    className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition ${
+                      period === opt
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Motivo */}
           <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-              Motivo
-            </label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Motivo</label>
             <input
               type="text"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Ex: Feriado, Reunião Pedagógica..."
+              placeholder="Ex: Reunião Pedagógica, Feriado..."
               maxLength={80}
-              className="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
               required
             />
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -199,17 +241,17 @@ export function NoClassDayModal({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="w-full sm:w-auto px-4 py-3 sm:py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 font-semibold text-sm hover:bg-slate-100"
+            className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 font-semibold text-sm hover:bg-slate-100"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={submitting || weekend || !selectedDate || !reason.trim()}
-            className="w-full sm:w-auto px-5 py-3 sm:py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{submitting ? 'Salvando...' : 'Confirmar Sem Aula'}</span>
+            <span>{submitting ? 'Salvando...' : 'Confirmar'}</span>
           </button>
         </div>
       </form>

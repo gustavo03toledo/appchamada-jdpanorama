@@ -27,6 +27,7 @@ import {
   formatDateBr,
   formatFullDateLabel,
   formatMonthLabel,
+  formatNoClassScopeLabel,
   getMonthKeyFromDate,
   getNearestBusinessDay,
   getTodayIso,
@@ -419,7 +420,7 @@ export function AttendancePage() {
             <p className="text-sm font-semibold text-amber-950 truncate">
               Sem aula: {noClassEntry.reason}
               <span className="font-normal text-amber-800">
-                {' '}• {noClassEntry.scope === 'GERAL' ? 'Escola toda' : noClassEntry.className}
+                {' '}• {formatNoClassScopeLabel(noClassEntry)}
               </span>
             </p>
           </div>

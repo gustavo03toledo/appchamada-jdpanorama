@@ -210,22 +210,41 @@ export function isStudentBlockedOnDate(student, dateIso) {
 
 /**
  * Encontra o registro de Dia Sem Aula aplicável a uma turma em uma data específica.
+ * Precedência: TURMA > PERIODO > GERAL.
  */
 export function findNoClassForDate(noClassDays, dateIso, className) {
   if (!Array.isArray(noClassDays) || !dateIso) return null;
   const targetClass = normalizeText(className);
+  const targetPeriod = stripAccents(extractClassPeriod(className));
+  let periodMatch = null;
   let generalMatch = null;
 
   for (const item of noClassDays) {
     if (item.date !== dateIso) continue;
     if (item.scope === 'TURMA' && normalizeText(item.className) === targetClass) {
-      return item; // Específico da turma tem precedência
+      return item;
+    }
+    if (
+      item.scope === 'PERIODO' &&
+      stripAccents(item.period || item.className || '') === targetPeriod
+    ) {
+      periodMatch = item;
     }
     if (item.scope === 'GERAL') {
       generalMatch = item;
     }
   }
-  return generalMatch;
+  return periodMatch || generalMatch;
+}
+
+/**
+ * Formata o rótulo legível do escopo de um Dia Sem Aula.
+ */
+export function formatNoClassScopeLabel(item) {
+  if (!item) return '';
+  if (item.scope === 'GERAL') return 'Escola toda';
+  if (item.scope === 'PERIODO') return `Período: ${item.period || item.className}`;
+  return item.className || 'Turma';
 }
 
 /**

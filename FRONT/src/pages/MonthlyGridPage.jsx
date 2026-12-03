@@ -33,6 +33,7 @@ import {
   formatDateBr,
   formatDayMonth,
   formatMonthLabel,
+  formatNoClassScopeLabel,
   getMonthKeyFromDate,
   getNearestBusinessDay,
   getTodayIso,
@@ -1190,7 +1191,7 @@ export function MonthlyGridPage() {
                       <span className="text-slate-700">
                         <strong>{nc.reason}</strong>{' '}
                         <span className="text-slate-500">
-                          ({nc.scope === 'GERAL' ? 'Escola toda' : nc.className})
+                          ({formatNoClassScopeLabel(nc)})
                         </span>
                       </span>
                     </li>
@@ -1369,7 +1370,7 @@ export function MonthlyGridPage() {
                         {clsNoClass.map((nc) => (
                           <li key={nc.id}>
                             <strong>{formatDayMonth(nc.date)}</strong> — {nc.reason} (
-                            {nc.scope === 'GERAL' ? 'Escola toda' : nc.className})
+                            {formatNoClassScopeLabel(nc)})
                           </li>
                         ))}
                       </ul>
