@@ -283,9 +283,14 @@ export function AttendancePage() {
   async function handleCreateMonthNow() {
     setCreatingMonth(true);
     try {
-      await api.createMonth(monthKey, { syncPilot: true, returnExisting: true });
+      const res = await api.createMonth(monthKey, { syncPilot: true, returnExisting: true });
       await refreshMonths();
-      toast.success(`Planilha de ${formatMonthLabel(monthKey)} criada com sucesso!`);
+      const linkedCerts = res?.appliedCertificatesCount || 0;
+      toast.success(
+        linkedCerts > 0
+          ? `${formatMonthLabel(monthKey)} criado (${linkedCerts} ${linkedCerts === 1 ? 'atestado vinculado' : 'atestados vinculados'})!`
+          : `${formatMonthLabel(monthKey)} criado com sucesso!`
+      );
       await loadAttendanceForMonth(monthKey, selectedDate);
     } catch (err) {
       toast.error(err.message || 'Não foi possível gerar o mês.');

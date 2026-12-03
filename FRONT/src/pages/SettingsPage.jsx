@@ -7,7 +7,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Database
+  Database,
+  Calendar
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
@@ -35,21 +36,25 @@ export function SettingsPage() {
 
   const [pilotFolderUrl, setPilotFolderUrl] = useState('');
   const [outputFolderUrl, setOutputFolderUrl] = useState('');
+  const [pilotYear, setPilotYear] = useState(String(new Date().getFullYear()));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (config) {
       setPilotFolderUrl(config.pilotFolderUrl || '');
       setOutputFolderUrl(config.outputFolderUrl || '');
+      setPilotYear(config.pilotYear || String(new Date().getFullYear()));
     }
   }, [config]);
 
   const pilotValid = isValidDriveFolderInput(pilotFolderUrl);
   const outputValid = isValidDriveFolderInput(outputFolderUrl);
+  const yearValid = /^20\d{2}$/.test(String(pilotYear).trim());
 
   const hasChanges =
     (config?.pilotFolderUrl || '') !== pilotFolderUrl.trim() ||
-    (config?.outputFolderUrl || '') !== outputFolderUrl.trim();
+    (config?.outputFolderUrl || '') !== outputFolderUrl.trim() ||
+    String(config?.pilotYear || '') !== String(pilotYear).trim();
 
   async function handleSave(e) {
     e.preventDefault();
@@ -61,15 +66,20 @@ export function SettingsPage() {
       toast.warning('Cole um link válido da pasta onde as chamadas serão salvas.');
       return;
     }
+    if (!yearValid) {
+      toast.warning('Informe um ano letivo válido (ex: 2026 ou 2027).');
+      return;
+    }
 
     setSaving(true);
     try {
       await api.saveConfig({
         pilotFolderUrl: pilotFolderUrl.trim(),
-        outputFolderUrl: outputFolderUrl.trim()
+        outputFolderUrl: outputFolderUrl.trim(),
+        pilotYear: String(pilotYear).trim()
       });
       await refreshConfig();
-      toast.success('Links das pastas salvos com sucesso!');
+      toast.success('Configurações salvas com sucesso!');
       // Já sincroniza as turmas da nova pasta automaticamente
       await syncPilotNow({ silent: false });
     } catch (err) {
@@ -180,6 +190,23 @@ export function SettingsPage() {
           )}
         </div>
 
+        {/* Ano Letivo Ativo (protege o histórico de anos anteriores na virada de ano) */}
+        <div className="space-y-1.5 pt-3 border-t border-slate-100">
+          <label className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-slate-500" />
+            <span>Ano Letivo da Lista Piloto</span>
+          </label>
+          <input
+            type="number"
+            min={2020}
+            max={2099}
+            value={pilotYear}
+            onChange={(e) => setPilotYear(e.target.value)}
+            className="w-36 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+            required
+          />
+        </div>
+
         {/* Botões de Ação */}
         <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <button
@@ -194,7 +221,7 @@ export function SettingsPage() {
 
           <button
             type="submit"
-            disabled={saving || !pilotValid || !outputValid || !hasChanges}
+            disabled={saving || !pilotValid || !outputValid || !yearValid || !hasChanges}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-semibold transition"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}

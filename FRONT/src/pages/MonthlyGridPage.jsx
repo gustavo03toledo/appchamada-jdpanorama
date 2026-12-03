@@ -54,6 +54,7 @@ export function MonthlyGridPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
   const {
+    config,
     months,
     classes,
     noClassDays,
@@ -104,6 +105,22 @@ export function MonthlyGridPage() {
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
+  // Lista de turmas reais da planilha do mês selecionado (permite consultar anos anteriores mesmo quando a Lista Piloto muda no ano seguinte!)
+  const monthClassOptions = useMemo(() => {
+    if (allMonthClasses.length > 0) {
+      return allMonthClasses.map((c) => ({
+        name: c.className,
+        studentCount: (c.students || []).length
+      }));
+    }
+    return classes;
+  }, [allMonthClasses, classes]);
+
+  const isHistoricalYear = useMemo(() => {
+    if (!selectedMonth || !config?.pilotYear) return false;
+    return selectedMonth.substring(0, 4) !== String(config.pilotYear);
+  }, [selectedMonth, config]);
+
   // Define seleções iniciais automaticamente quando meses e turmas carregam
   useEffect(() => {
     if (!selectedMonth && months.length > 0) {
@@ -112,10 +129,11 @@ export function MonthlyGridPage() {
   }, [months, selectedMonth]);
 
   useEffect(() => {
-    if (!selectedClass && classes.length > 0) {
-      setSelectedClass(classes[0].name);
+    if (monthClassOptions.length === 0) return;
+    if (!selectedClass || !monthClassOptions.some((c) => c.name === selectedClass)) {
+      setSelectedClass(monthClassOptions[0].name);
     }
-  }, [classes, selectedClass]);
+  }, [monthClassOptions, selectedClass]);
 
   // Mantém URL sincronizada
   useEffect(() => {
@@ -495,7 +513,14 @@ export function MonthlyGridPage() {
     <div className="space-y-4">
       {/* Cabeçalho e Controles Desktop (ocultos na impressão) */}
       <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Grade Mensal</h1>
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Grade Mensal</h1>
+          {isHistoricalYear && (
+            <span className="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-semibold">
+              Histórico {selectedMonth.substring(0, 4)}
+            </span>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -580,13 +605,13 @@ export function MonthlyGridPage() {
             <select
               value={selectedClass}
               onChange={(e) => requestSwitch('class', e.target.value)}
-              disabled={classes.length === 0}
+              disabled={monthClassOptions.length === 0}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
             >
-              {classes.length === 0 ? (
+              {monthClassOptions.length === 0 ? (
                 <option value="">Carregando...</option>
               ) : (
-                classes.map((cls) => (
+                monthClassOptions.map((cls) => (
                   <option key={cls.name} value={cls.name}>
                     {cls.name} ({cls.studentCount})
                   </option>
@@ -1402,7 +1427,7 @@ export function MonthlyGridPage() {
       <PrintOptionsModal
         open={printModalOpen}
         monthLabel={formatMonthLabel(selectedMonth)}
-        classes={classes}
+        classes={monthClassOptions}
         currentClassName={selectedClass}
         loading={loadingPrintAll}
         onClose={() => setPrintModalOpen(false)}
