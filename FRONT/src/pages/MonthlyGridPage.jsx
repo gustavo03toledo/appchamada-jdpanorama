@@ -486,20 +486,15 @@ export function MonthlyGridPage() {
   return (
     <div className="space-y-4">
       {/* Cabeçalho e Controles Desktop (ocultos na impressão) */}
-      <div className="no-print flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Grade Mensal</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Clique em qualquer célula liberada para alternar <strong>C → F → A</strong> e salve em lote.
-          </p>
-        </div>
+      <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Grade Mensal</h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setCertModalOpen(true)}
             disabled={!gridData}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-blue-50 border border-slate-200/80 hover:border-blue-200 text-blue-700 text-xs font-semibold shadow-sm transition disabled:opacity-50"
           >
             <FileText className="w-4 h-4" />
             <span>Atestado</span>
@@ -509,7 +504,7 @@ export function MonthlyGridPage() {
             type="button"
             onClick={() => setNoClassModalOpen(true)}
             disabled={!selectedMonth}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-amber-50 border border-slate-200/80 hover:border-amber-200 text-amber-700 text-xs font-semibold shadow-sm transition disabled:opacity-50"
           >
             <CalendarOff className="w-4 h-4" />
             <span>Sem Aula</span>
@@ -520,9 +515,9 @@ export function MonthlyGridPage() {
               href={gridData.month.spreadsheetUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold transition"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-700 text-xs font-semibold shadow-sm transition"
             >
-              <ExternalLink className="w-4 h-4" />
+              <ExternalLink className="w-4 h-4 text-slate-400" />
               <span>Sheets</span>
             </a>
           )}
@@ -531,43 +526,41 @@ export function MonthlyGridPage() {
             type="button"
             onClick={handlePrint}
             disabled={!gridData || loadingPrintAll}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition"
           >
             <Printer className="w-4 h-4" />
-            <span>Imprimir Turma</span>
+            <span>Imprimir</span>
           </button>
 
           <button
             type="button"
             onClick={() => setPrintModalOpen(true)}
             disabled={!selectedMonth || months.length === 0 || classes.length === 0}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition"
           >
             <SlidersHorizontal className="w-4 h-4" />
-            <span>Imprimir Período / Turmas</span>
+            <span>Imprimir Lote</span>
           </button>
         </div>
       </div>
 
       {/* Seletores de Mês e Turma + Barra de Salvamento (no-print) */}
-      <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-end gap-3">
+      <div className="no-print bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col lg:flex-row lg:items-end gap-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Mês
-            </label>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Mês</label>
             <select
               value={selectedMonth}
               onChange={(e) => requestSwitch('month', e.target.value)}
               disabled={months.length === 0}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
             >
               {months.length === 0 ? (
-                <option value="">Nenhum mês gerado</option>
+                <option value="">Nenhum mês</option>
               ) : (
                 months.map((m) => (
                   <option key={m.monthKey} value={m.monthKey}>
-                    {m.label} ({m.monthKey})
+                    {m.label}
                   </option>
                 ))
               )}
@@ -575,21 +568,19 @@ export function MonthlyGridPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Turma
-            </label>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Turma</label>
             <select
               value={selectedClass}
               onChange={(e) => requestSwitch('class', e.target.value)}
               disabled={classes.length === 0}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
             >
               {classes.length === 0 ? (
-                <option value="">Carregando turmas...</option>
+                <option value="">Carregando...</option>
               ) : (
                 classes.map((cls) => (
                   <option key={cls.name} value={cls.name}>
-                    {cls.name} ({cls.studentCount} alunos)
+                    {cls.name} ({cls.studentCount})
                   </option>
                 ))
               )}
@@ -603,23 +594,19 @@ export function MonthlyGridPage() {
               type="button"
               onClick={() => setPendingEdits({})}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-3.5 h-3.5" />
               <span>Descartar</span>
             </button>
             <button
               type="button"
               onClick={handleSaveEdits}
               disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition"
             >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>
-                {saving
-                  ? 'Salvando...'
-                  : `Salvar (${dirtyCount} ${dirtyCount === 1 ? 'alteração' : 'alterações'})`}
-              </span>
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>{saving ? 'Salvando...' : `Salvar (${dirtyCount})`}</span>
             </button>
           </div>
         )}
@@ -656,31 +643,23 @@ export function MonthlyGridPage() {
 
       {/* Painel: Presentes por Período no Dia Escolhido (no-print) */}
       {selectedMonth && businessDays.length > 0 && (
-        <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Presentes por Período no Dia
-              </h2>
-              <p className="text-xs text-slate-500">
-                Escolha um dia do mês para ver o total de alunos presentes em cada período.
-              </p>
-            </div>
+        <div className="no-print bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Presentes no Dia
+            </h2>
 
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-bold text-slate-500">Dia:</label>
-              <select
-                value={summaryDay}
-                onChange={(e) => setSummaryDay(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
-              >
-                {businessDays.map((d) => (
-                  <option key={d.date} value={d.date}>
-                    {d.label} ({d.weekday}){d.isNoClass ? ` — Sem aula` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              value={summaryDay}
+              onChange={(e) => setSummaryDay(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+            >
+              {businessDays.map((d) => (
+                <option key={d.date} value={d.date}>
+                  {d.label} ({d.weekday}){d.isNoClass ? ' • Sem aula' : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           {loadingAllMonth ? (

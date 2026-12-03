@@ -253,33 +253,28 @@ export function CertificatesPage() {
       </div>
 
       {/* Cabeçalho Tela (no-print) */}
-      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Atestados</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Lance atestados diretamente por turma/aluno e imprima o relatório mensal completo.
-          </p>
-        </div>
+      <div className="no-print flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Atestados</h1>
 
         <button
           type="button"
           onClick={() => window.print()}
           disabled={loadingList || filteredCertificates.length === 0}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold shadow-sm transition self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-semibold shadow-sm transition"
         >
           <Printer className="w-4 h-4" />
-          <span>Imprimir Atestados do Mês</span>
+          <span>Imprimir</span>
         </button>
       </div>
 
       {/* SEÇÃO 1: FORMULÁRIO DIRETO DE LANÇAMENTO (no-print) */}
       <form
         onSubmit={handleSubmit}
-        className="no-print bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4"
+        className="no-print bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4"
       >
-        <div className="flex items-center gap-2 text-slate-900 font-extrabold text-base">
-          <PlusCircle className="w-5 h-5 text-blue-600" />
-          <h2>Lançar Novo Atestado</h2>
+        <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
+          <PlusCircle className="w-4 h-4 text-blue-600" />
+          <h2>Novo Atestado</h2>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -409,7 +404,7 @@ export function CertificatesPage() {
             ) : (
               <FileText className="w-4 h-4" />
             )}
-            <span>{submitting ? 'Registrando...' : 'Registrar Atestado'}</span>
+            <span>{submitting ? 'Salvando...' : 'Registrar'}</span>
           </button>
         </div>
 

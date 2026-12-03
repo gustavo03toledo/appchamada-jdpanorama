@@ -406,35 +406,27 @@ export function AttendancePage() {
 
       {/* Alertas de estado do dia */}
       {weekend && (
-        <div className="rounded-2xl border border-slate-300 bg-slate-100 p-4 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-slate-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-bold text-slate-900">Fim de semana</p>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Sábados e domingos não têm chamada. Escolha um dia útil (segunda a sexta).
-            </p>
-          </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+          <AlertTriangle className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>Fim de semana — selecione um dia útil.</span>
         </div>
       )}
 
       {!weekend && noClassEntry && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <CalendarOff className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-bold text-amber-950">
-                Dia Sem Aula — {noClassEntry.reason}
-              </p>
-              <p className="text-xs text-amber-800 mt-0.5">
-                Escopo: {noClassEntry.scope === 'GERAL' ? 'Toda a escola' : noClassEntry.className}.
-                A chamada está bloqueada nesta data.
-              </p>
-            </div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CalendarOff className="w-4 h-4 text-amber-700 shrink-0" />
+            <p className="text-sm font-semibold text-amber-950 truncate">
+              Sem aula: {noClassEntry.reason}
+              <span className="font-normal text-amber-800">
+                {' '}• {noClassEntry.scope === 'GERAL' ? 'Escola toda' : noClassEntry.className}
+              </span>
+            </p>
           </div>
           <button
             type="button"
             onClick={handleRemoveNoClassDay}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-bold shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 hover:bg-amber-100 text-amber-900 text-xs font-semibold shrink-0"
           >
             <Undo2 className="w-3.5 h-3.5" />
             <span>Desfazer</span>
@@ -443,30 +435,25 @@ export function AttendancePage() {
       )}
 
       {!weekend && monthMissing && (
-        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <CalendarPlus className="w-6 h-6 text-blue-700 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-bold text-blue-950">
-                Mês {formatMonthLabel(monthKey)} ainda não foi criado
-              </p>
-              <p className="text-xs text-blue-800 mt-0.5">
-                Gere a planilha mensal agora para liberar o lançamento de chamadas de todas as turmas.
-              </p>
-            </div>
+        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <CalendarPlus className="w-5 h-5 text-blue-700 shrink-0" />
+            <p className="text-sm font-semibold text-blue-950">
+              {formatMonthLabel(monthKey)} ainda não foi gerado.
+            </p>
           </div>
           <button
             type="button"
             onClick={handleCreateMonthNow}
             disabled={creatingMonth}
-            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shrink-0"
           >
             {creatingMonth ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <CalendarPlus className="w-4 h-4" />
             )}
-            <span>{creatingMonth ? 'Gerando mês...' : 'Gerar mês agora'}</span>
+            <span>{creatingMonth ? 'Gerando...' : 'Gerar mês'}</span>
           </button>
         </div>
       )}
@@ -491,10 +478,10 @@ export function AttendancePage() {
             type="button"
             onClick={handleMarkAllPresent}
             disabled={isDayLocked}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold shadow-sm active:scale-[0.99] transition"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-semibold shadow-sm active:scale-[0.99] transition"
           >
-            <CheckCheck className="w-5 h-5" />
-            <span>Marcar todos como Presentes (C)</span>
+            <CheckCheck className="w-4 h-4" />
+            <span>Todos Presentes (C)</span>
           </button>
 
           {students.length > 10 && (
@@ -504,8 +491,8 @@ export function AttendancePage() {
                 type="search"
                 value={studentSearch}
                 onChange={(e) => setStudentSearch(e.target.value)}
-                placeholder="Filtrar aluno por nome ou nº..."
-                className="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-slate-900"
+                placeholder="Buscar aluno..."
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200/80 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-slate-900/15"
               />
             </div>
           )}
@@ -637,7 +624,7 @@ export function AttendancePage() {
               ) : (
                 <Save className="w-4 h-4" />
               )}
-              <span>{saving ? 'Salvando...' : 'Salvar Chamada'}</span>
+              <span>{saving ? 'Salvando...' : 'Salvar'}</span>
             </button>
           </div>
         </div>
