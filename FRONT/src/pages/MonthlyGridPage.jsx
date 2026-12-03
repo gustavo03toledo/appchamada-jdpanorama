@@ -70,11 +70,22 @@ export function MonthlyGridPage() {
   const [search, setSearch] = useState('');
   const [quickFilter, setQuickFilter] = useState('all'); // 'all' | 'absences' | 'certificates' | 'moved'
 
-  // Modais
+  // Modais e Impressão em lote
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [noClassModalOpen, setNoClassModalOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState(null);
   const [certToDelete, setCertToDelete] = useState(null);
+  const [printMode, setPrintMode] = useState('single'); // 'single' | 'all'
+  const [loadingPrintAll, setLoadingPrintAll] = useState(false);
+  const [allClassesPrintData, setAllClassesPrintData] = useState([]);
+
+  useEffect(() => {
+    const onAfterPrint = () => {
+      setPrintMode('single');
+    };
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
 
   // Define seleções iniciais automaticamente quando meses e turmas carregam
   useEffect(() => {
@@ -298,7 +309,33 @@ export function MonthlyGridPage() {
     if (dirtyCount > 0) {
       toast.warning('Salve as alterações pendentes antes de imprimir para manter a planilha sincronizada.');
     }
-    window.print();
+    setPrintMode('single');
+    setTimeout(() => window.print(), 60);
+  }
+
+  async function handlePrintAllClasses() {
+    if (!selectedMonth || loadingPrintAll) return;
+    if (dirtyCount > 0) {
+      toast.warning('Salve as alterações pendentes antes de imprimir todas as turmas.');
+    }
+    setLoadingPrintAll(true);
+    try {
+      const res = await api.getAllMonthAttendance(selectedMonth);
+      const list = res?.classes || [];
+      if (list.length === 0) {
+        toast.warning('Nenhuma turma encontrada neste mês para imprimir.');
+        return;
+      }
+      setAllClassesPrintData(list);
+      setPrintMode('all');
+      setTimeout(() => {
+        window.print();
+      }, 150);
+    } catch (err) {
+      toast.error(err.message || 'Erro ao preparar impressão de todas as turmas.');
+    } finally {
+      setLoadingPrintAll(false);
+    }
   }
 
   const businessDays = gridData?.businessDays || [];
@@ -314,8 +351,8 @@ export function MonthlyGridPage() {
 
   return (
     <div className="space-y-4">
-      {/* Cabeçalho exclusivo para Impressão (A4 Paisagem) */}
-      <div className="print-only border-b-2 border-slate-900 pb-2 mb-3">
+      {/* Cabeçalho exclusivo para Impressão de 1 Turma (A4 Paisagem) */}
+      <div className={`${printMode === 'all' ? 'hidden' : 'print-only'} border-b-2 border-slate-900 pb-2 mb-3`}>
         <div className="flex items-end justify-between gap-4">
           <div>
             <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
@@ -383,11 +420,25 @@ export function MonthlyGridPage() {
           <button
             type="button"
             onClick={handlePrint}
-            disabled={!gridData}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
+            disabled={!gridData || loadingPrintAll}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
           >
             <Printer className="w-4 h-4" />
-            <span>Imprimir Lista de Chamada</span>
+            <span>Imprimir Turma</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrintAllClasses}
+            disabled={!selectedMonth || months.length === 0 || loadingPrintAll}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
+          >
+            {loadingPrintAll ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Printer className="w-4 h-4" />
+            )}
+            <span>{loadingPrintAll ? 'Preparando turmas...' : 'Imprimir Todas as Turmas'}</span>
           </button>
         </div>
       </div>
@@ -596,9 +647,9 @@ export function MonthlyGridPage() {
         </div>
       )}
 
-      {/* Tabela Mensal Completa (Desktop + Impressão A4 Paisagem) */}
+      {/* Tabela Mensal Completa (Desktop + Impressão A4 Paisagem de 1 turma) */}
       {gridData && !loadingGrid && (
-        <>
+        <div className={printMode === 'all' ? 'print:hidden space-y-4' : 'space-y-4'}>
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs print-table">
@@ -837,7 +888,179 @@ export function MonthlyGridPage() {
               <div className="border-t border-slate-500 pt-1">Secretaria / Direção Escolar</div>
             </div>
           </div>
-        </>
+        </div>
+      )}
+
+      {/* Bloco exclusivo para Impressão em Lote de TODAS as turmas do mês (1 turma por página A4 paisagem) */}
+      {printMode === 'all' && allClassesPrintData.length > 0 && (
+        <div className="print-only">
+          {allClassesPrintData.map((clsData, clsIdx) => {
+            const isLast = clsIdx === allClassesPrintData.length - 1;
+            const clsDays = clsData.businessDays || [];
+            const clsStudents = clsData.students || [];
+            const clsCerts = clsData.certificates || [];
+            const clsNoClass = clsData.noClassDays || [];
+
+            return (
+              <section
+                key={clsData.className}
+                className={isLast ? '' : 'print-page-break'}
+              >
+                <div className="border-b-2 border-slate-900 pb-2 mb-2.5">
+                  <div className="flex items-end justify-between gap-4">
+                    <div>
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
+                        EM Jardim Panorama — Controle de Frequência Escolar
+                      </p>
+                      <h1 className="text-base font-extrabold text-slate-950 leading-tight mt-0.5">
+                        TURMA: {clsData.className} &nbsp;•&nbsp;{' '}
+                        {formatMonthLabel(selectedMonth).toUpperCase()}
+                      </h1>
+                    </div>
+                    <div className="text-right text-[9px] text-slate-700">
+                      <p className="font-bold">
+                        Emitido em: {formatDateBr(getTodayIso())} &nbsp;|&nbsp; Turma {clsIdx + 1}/
+                        {allClassesPrintData.length}
+                      </p>
+                      <p>
+                        Legenda:{' '}
+                        <strong className="text-emerald-800">C</strong> = Presença &nbsp;|&nbsp;{' '}
+                        <strong className="text-red-700">F</strong> = Falta &nbsp;|&nbsp;{' '}
+                        <strong className="text-blue-700">A</strong> = Atestado &nbsp;|&nbsp; Cinza =
+                        Movimentado &nbsp;|&nbsp; Amarelo = Sem Aula
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <table className="w-full border-collapse print-table">
+                  <thead>
+                    <tr className="bg-slate-200 text-slate-950">
+                      <th className="px-1.5 py-1 text-center font-bold w-7">Nº</th>
+                      <th className="px-2 py-1 text-left font-bold min-w-[140px]">ALUNO</th>
+                      <th className="px-1.5 py-1 text-center font-bold min-w-[66px]">MOV</th>
+                      {clsDays.map((day) => (
+                        <th
+                          key={day.date}
+                          className={`px-0.5 py-1 text-center font-bold ${
+                            day.isNoClass ? 'bg-amber-200 text-amber-950' : ''
+                          }`}
+                        >
+                          <div>{day.label}</div>
+                          <div className="text-[7px] font-normal opacity-80">{day.weekday}</div>
+                        </th>
+                      ))}
+                      <th className="px-1 py-1 text-center font-bold bg-blue-100 text-blue-900">
+                        ATEST.
+                      </th>
+                      <th className="px-1 py-1 text-center font-bold bg-emerald-100 text-emerald-900">
+                        PRES.
+                      </th>
+                      <th className="px-1 py-1 text-center font-bold bg-red-100 text-red-900">
+                        FALTAS
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {clsStudents.map((st, rowIdx) => (
+                      <tr
+                        key={`${st.number}_${st.name}`}
+                        className={rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}
+                      >
+                        <td className="text-center font-bold text-slate-700">{st.number}</td>
+                        <td className="font-semibold text-slate-900 whitespace-nowrap">{st.name}</td>
+                        <td
+                          className={`text-center whitespace-nowrap ${
+                            st.movLabel ? 'bg-slate-100 text-slate-700 font-bold' : 'text-slate-300'
+                          }`}
+                        >
+                          {st.movLabel || '—'}
+                        </td>
+                        {clsDays.map((day) => {
+                          const blocked = isStudentBlockedOnDate(st, day.date);
+                          const code = st.records?.[day.date] || '';
+                          let clsCell = '';
+                          if (day.isNoClass) clsCell = 'bg-amber-100 text-amber-800';
+                          else if (blocked) clsCell = 'bg-slate-200 text-slate-400';
+                          else if (code === 'F') clsCell = 'bg-red-50 text-red-700 font-extrabold';
+                          else if (code === 'A') clsCell = 'bg-blue-50 text-blue-700 font-extrabold';
+                          else if (code === 'C') clsCell = 'bg-emerald-50 text-emerald-700 font-bold';
+
+                          return (
+                            <td key={day.date} className={`text-center ${clsCell}`}>
+                              {day.isNoClass ? '—' : blocked ? '×' : code}
+                            </td>
+                          );
+                        })}
+                        <td className="text-center font-extrabold text-blue-700 bg-blue-50">
+                          {st.totals?.certificates || 0}
+                        </td>
+                        <td className="text-center font-extrabold text-emerald-700 bg-emerald-50">
+                          {st.totals?.presences || 0}
+                        </td>
+                        <td className="text-center font-extrabold text-red-700 bg-red-50">
+                          {st.totals?.absences || 0}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div className="grid grid-cols-2 gap-3 mt-2.5 print-avoid-break">
+                  <div className="border border-slate-400 p-2">
+                    <h2 className="text-[9.5px] font-extrabold text-slate-900 border-b border-slate-300 pb-1 mb-1">
+                      Observações de Atestados ({clsCerts.length})
+                    </h2>
+                    {clsCerts.length === 0 ? (
+                      <p className="text-[8.5px] text-slate-500">Nenhum atestado registrado neste mês.</p>
+                    ) : (
+                      <ul className="space-y-0.5 text-[8px]">
+                        {clsCerts.map((cert) => (
+                          <li key={cert.id}>
+                            <strong>{cert.studentName}</strong> ({cert.daysCount}{' '}
+                            {cert.daysCount === 1 ? 'dia' : 'dias'} a partir de{' '}
+                            {cert.startDateBr || formatDateBr(cert.startDate)}) — Datas:{' '}
+                            <strong>
+                              {(cert.appliedDatesBr || (cert.appliedDates || []).map(formatDayMonth)).join(', ')}
+                            </strong>
+                            {cert.note ? ` — Obs: ${cert.note}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="border border-slate-400 p-2">
+                    <h2 className="text-[9.5px] font-extrabold text-slate-900 border-b border-slate-300 pb-1 mb-1">
+                      Dias Sem Aula ({clsNoClass.length})
+                    </h2>
+                    {clsNoClass.length === 0 ? (
+                      <p className="text-[8.5px] text-slate-500">Nenhum dia sem aula neste mês.</p>
+                    ) : (
+                      <ul className="space-y-0.5 text-[8px]">
+                        {clsNoClass.map((nc) => (
+                          <li key={nc.id}>
+                            <strong>{formatDayMonth(nc.date)}</strong> — {nc.reason} (
+                            {nc.scope === 'GERAL' ? 'Escola toda' : nc.className})
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 pt-3 grid grid-cols-2 gap-12 text-center text-[9px] text-slate-700 print-avoid-break">
+                  <div>
+                    <div className="border-t border-slate-500 pt-1">Professor(a) Responsável</div>
+                  </div>
+                  <div>
+                    <div className="border-t border-slate-500 pt-1">Secretaria / Direção Escolar</div>
+                  </div>
+                </div>
+              </section>
+            );
+          })}
+        </div>
       )}
 
       {/* Modais */}

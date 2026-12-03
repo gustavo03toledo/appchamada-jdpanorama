@@ -113,6 +113,8 @@ export const api = {
   // Frequência / Chamada
   getAttendance: (monthKey, className) =>
     requestGet('getAttendance', { monthKey, className }),
+  getAllMonthAttendance: (monthKey) =>
+    requestGet('getAllMonthAttendance', { monthKey }),
   saveAttendance: (payload) => requestPost('saveAttendance', payload),
 
   // Dias Sem Aula

@@ -99,4 +99,9 @@ button {
     page-break-inside: avoid;
     break-inside: avoid;
   }
+
+  .print-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
 }

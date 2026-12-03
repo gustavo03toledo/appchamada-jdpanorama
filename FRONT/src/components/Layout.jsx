@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   ClipboardCheck,
   Table2,
+  FileText,
   CalendarRange,
   Settings,
   RefreshCw,
@@ -11,7 +12,8 @@ import { useApp } from '../context/AppContext';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Chamada', icon: ClipboardCheck, end: true },
-  { to: '/mensal', label: 'Grade Mensal', icon: Table2 },
+  { to: '/mensal', label: 'Grade', icon: Table2 },
+  { to: '/atestados', label: 'Atestados', icon: FileText },
   { to: '/meses', label: 'Meses', icon: CalendarRange },
   { to: '/config', label: 'Ajustes', icon: Settings }
 ];
@@ -131,7 +133,7 @@ export function Layout() {
       {/* Barra Inferior Mobile */}
       {!isAttendanceDetail && (
         <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 bottom-bar-safe">
-          <div className="grid grid-cols-4 h-16">
+          <div className="grid grid-cols-5 h-16">
             {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
