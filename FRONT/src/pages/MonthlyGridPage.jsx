@@ -18,7 +18,8 @@ import {
   Sunset,
   Moon,
   Clock,
-  SlidersHorizontal
+  SlidersHorizontal,
+  ChevronDown
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../context/AppContext';
@@ -74,9 +75,10 @@ export function MonthlyGridPage() {
   // Mapa de edições pendentes: key `${studentName}__${dateIso}` -> 'C' | 'F' | 'A' | ''
   const [pendingEdits, setPendingEdits] = useState({});
 
-  // Filtros Desktop
+  // Filtros Desktop e estado Mobile
   const [search, setSearch] = useState('');
   const [quickFilter, setQuickFilter] = useState('all'); // 'all' | 'absences' | 'certificates' | 'moved'
+  const [expandedStudentName, setExpandedStudentName] = useState('');
 
   // Modais e Impressão em lote / Resumo por Período
   const [certModalOpen, setCertModalOpen] = useState(false);
@@ -820,10 +822,156 @@ export function MonthlyGridPage() {
         </div>
       )}
 
-      {/* Tabela Mensal Interativa (Desktop — oculta na impressão pois usa o template A4 unificado abaixo) */}
+      {/* Grade Mensal Interativa: Cards expansíveis no Mobile (md:hidden) + Tabela no Desktop (hidden md:block) */}
       {gridData && !loadingGrid && (
         <div className="no-print space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
+          {/* VISÃO MOBILE DEDICADA (não altera o Desktop) */}
+          <div className="md:hidden space-y-2">
+            {filteredStudents.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm font-medium text-slate-500">
+                Nenhum aluno encontrado.
+              </div>
+            ) : (
+              filteredStudents.map((st) => {
+                const isExpanded = expandedStudentName === st.name;
+                return (
+                  <div
+                    key={`mob_${st.number}_${st.name}`}
+                    className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedStudentName((prev) => (prev === st.name ? '' : st.name))
+                      }
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left active:bg-slate-50 transition"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span className="w-7 h-7 rounded-full bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center shrink-0">
+                          {st.number}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {st.name}
+                          </p>
+                          {st.movLabel && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                              {st.movLabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                          {st.computedTotals.presences}C
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-red-50 text-red-700 text-[11px] font-bold">
+                          {st.computedTotals.absences}F
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">
+                          {st.computedTotals.certificates}A
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 ml-0.5 transition-transform ${
+                            isExpanded ? 'rotate-180 text-slate-700' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="px-3 pb-3 pt-2 border-t border-slate-100 bg-slate-50/60">
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {businessDays.map((day) => {
+                            const blocked = isStudentBlockedOnDate(st, day.date);
+                            const key = `${st.name}__${day.date}`;
+                            const isDirty = pendingEdits[key] !== undefined;
+                            const code = st.mergedRecords[day.date] || '';
+
+                            let btnClass =
+                              'bg-white border-slate-200 text-slate-500 active:scale-95';
+                            if (day.isNoClass) {
+                              btnClass =
+                                'bg-amber-50 border-amber-200 text-amber-800 opacity-80';
+                            } else if (blocked) {
+                              btnClass =
+                                'bg-slate-200/70 border-slate-200 text-slate-400';
+                            } else if (code === 'F') {
+                              btnClass =
+                                'bg-red-50 border-red-300 text-red-700 active:scale-95';
+                            } else if (code === 'A') {
+                              btnClass =
+                                'bg-blue-50 border-blue-300 text-blue-700 active:scale-95';
+                            } else if (code === 'C') {
+                              btnClass =
+                                'bg-emerald-50 border-emerald-300 text-emerald-700 active:scale-95';
+                            }
+
+                            return (
+                              <button
+                                key={day.date}
+                                type="button"
+                                disabled={day.isNoClass || blocked}
+                                onClick={() => handleCellClick(st, day)}
+                                className={`rounded-xl border py-1.5 px-1 flex flex-col items-center justify-center transition ${btnClass} ${
+                                  isDirty ? 'ring-2 ring-slate-900/40' : ''
+                                }`}
+                              >
+                                <span className="text-[10px] font-medium opacity-75 leading-none">
+                                  {day.label}
+                                </span>
+                                <span className="text-xs font-extrabold mt-1 leading-none">
+                                  {day.isNoClass ? 'S/A' : blocked ? '×' : code || '—'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Barra flutuante de salvar no Mobile quando há alterações pendentes */}
+          {dirtyCount > 0 && (
+            <div className="md:hidden fixed bottom-16 inset-x-0 z-30 px-4 pb-2 pointer-events-none">
+              <div className="pointer-events-auto bg-slate-900 text-white rounded-2xl shadow-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold">
+                  {dirtyCount} {dirtyCount === 1 ? 'alteração' : 'alterações'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingEdits({})}
+                    disabled={saving}
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
+                  >
+                    Descartar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveEdits}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold"
+                  >
+                    {saving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>Salvar</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* VISÃO DESKTOP (intocada) */}
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs print-table">
                 <thead>
