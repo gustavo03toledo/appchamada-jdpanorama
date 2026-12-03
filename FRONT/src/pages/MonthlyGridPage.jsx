@@ -13,7 +13,12 @@ import {
   TrendingUp,
   AlertCircle,
   ExternalLink,
-  CalendarPlus
+  CalendarPlus,
+  Sun,
+  Sunset,
+  Moon,
+  Clock,
+  SlidersHorizontal
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../context/AppContext';
@@ -21,14 +26,17 @@ import { useToast } from '../context/ToastContext';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { CertificateModal } from '../components/CertificateModal';
 import { NoClassDayModal } from '../components/NoClassDayModal';
+import { PrintOptionsModal } from '../components/PrintOptionsModal';
 import {
+  extractClassPeriod,
   formatDateBr,
   formatDayMonth,
   formatMonthLabel,
   getMonthKeyFromDate,
   getNearestBusinessDay,
   getTodayIso,
-  isStudentBlockedOnDate
+  isStudentBlockedOnDate,
+  PERIOD_ORDER
 } from '../utils/dateUtils';
 
 const CYCLE_ORDER = ['', 'C', 'F', 'A'];
@@ -70,14 +78,18 @@ export function MonthlyGridPage() {
   const [search, setSearch] = useState('');
   const [quickFilter, setQuickFilter] = useState('all'); // 'all' | 'absences' | 'certificates' | 'moved'
 
-  // Modais e Impressão em lote
+  // Modais e Impressão em lote / Resumo por Período
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [noClassModalOpen, setNoClassModalOpen] = useState(false);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState(null);
   const [certToDelete, setCertToDelete] = useState(null);
-  const [printMode, setPrintMode] = useState('single'); // 'single' | 'all'
+  const [printMode, setPrintMode] = useState('single'); // 'single' | 'custom'
   const [loadingPrintAll, setLoadingPrintAll] = useState(false);
-  const [allClassesPrintData, setAllClassesPrintData] = useState([]);
+  const [allMonthClasses, setAllMonthClasses] = useState([]);
+  const [loadingAllMonth, setLoadingAllMonth] = useState(false);
+  const [customPrintClasses, setCustomPrintClasses] = useState([]);
+  const [summaryDay, setSummaryDay] = useState('');
 
   useEffect(() => {
     const onAfterPrint = () => {
@@ -144,6 +156,33 @@ export function MonthlyGridPage() {
       fetchGrid(selectedMonth, selectedClass);
     }
   }, [selectedMonth, selectedClass, fetchGrid]);
+
+  // Carrega dados de todas as turmas do mês em background para:
+  // 1) Resumo de presentes por período no dia escolhido
+  // 2) Impressão rápida por período ou turmas selecionadas
+  const fetchAllMonthClasses = useCallback(async (monthKey) => {
+    if (!monthKey) return [];
+    setLoadingAllMonth(true);
+    try {
+      const res = await api.getAllMonthAttendance(monthKey);
+      const list = res?.classes || [];
+      setAllMonthClasses(list);
+      return list;
+    } catch {
+      setAllMonthClasses([]);
+      return [];
+    } finally {
+      setLoadingAllMonth(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedMonth) {
+      fetchAllMonthClasses(selectedMonth);
+    } else {
+      setAllMonthClasses([]);
+    }
+  }, [selectedMonth, fetchAllMonthClasses]);
 
   // Alunos com registros mesclados (original + edições pendentes) e totais recalculados
   const computedStudents = useMemo(() => {
@@ -286,6 +325,7 @@ export function MonthlyGridPage() {
         } com sucesso.`
       );
       await fetchGrid(selectedMonth, selectedClass);
+      fetchAllMonthClasses(selectedMonth);
     } catch (err) {
       toast.error(err.message || 'Erro ao salvar alterações.');
     } finally {
@@ -313,26 +353,47 @@ export function MonthlyGridPage() {
     setTimeout(() => window.print(), 60);
   }
 
-  async function handlePrintAllClasses() {
-    if (!selectedMonth || loadingPrintAll) return;
+  async function handleConfirmCustomPrint(selectedClassNames) {
+    if (!selectedMonth || !selectedClassNames.length || loadingPrintAll) return;
     if (dirtyCount > 0) {
-      toast.warning('Salve as alterações pendentes antes de imprimir todas as turmas.');
+      toast.warning('Salve as alterações pendentes antes de imprimir.');
     }
+
+    // Se selecionou apenas a turma já aberta, imprime diretamente sem nova requisição
+    if (
+      selectedClassNames.length === 1 &&
+      selectedClassNames[0] === selectedClass &&
+      gridData
+    ) {
+      setPrintModalOpen(false);
+      setPrintMode('single');
+      setTimeout(() => window.print(), 80);
+      return;
+    }
+
     setLoadingPrintAll(true);
     try {
-      const res = await api.getAllMonthAttendance(selectedMonth);
-      const list = res?.classes || [];
-      if (list.length === 0) {
-        toast.warning('Nenhuma turma encontrada neste mês para imprimir.');
+      const sourceList =
+        allMonthClasses.length > 0
+          ? allMonthClasses
+          : await fetchAllMonthClasses(selectedMonth);
+
+      const selectedSet = new Set(selectedClassNames);
+      const filtered = sourceList.filter((c) => selectedSet.has(c.className));
+
+      if (filtered.length === 0) {
+        toast.warning('Nenhuma das turmas selecionadas foi encontrada neste mês.');
         return;
       }
-      setAllClassesPrintData(list);
-      setPrintMode('all');
+
+      setCustomPrintClasses(filtered);
+      setPrintMode('custom');
+      setPrintModalOpen(false);
       setTimeout(() => {
         window.print();
       }, 150);
     } catch (err) {
-      toast.error(err.message || 'Erro ao preparar impressão de todas as turmas.');
+      toast.error(err.message || 'Erro ao preparar a impressão.');
     } finally {
       setLoadingPrintAll(false);
     }
@@ -348,6 +409,79 @@ export function MonthlyGridPage() {
     }
     return businessDays[0]?.date || today;
   }, [selectedMonth, businessDays]);
+
+  // Define o dia padrão do painel "Presentes por Período no Dia"
+  useEffect(() => {
+    if (businessDays.length === 0) return;
+    const existsInMonth = businessDays.some((d) => d.date === summaryDay);
+    if (!existsInMonth) {
+      setSummaryDay(defaultModalDate);
+    }
+  }, [businessDays, defaultModalDate, summaryDay]);
+
+  // Calcula presentes, faltas e atestados por período no dia escolhido
+  const dailyPeriodSummary = useMemo(() => {
+    if (!summaryDay || allMonthClasses.length === 0) {
+      return { periods: [], totals: { C: 0, F: 0, A: 0, classesWithMarks: 0, totalClasses: 0 } };
+    }
+
+    const byPeriod = {};
+    let totalC = 0;
+    let totalF = 0;
+    let totalA = 0;
+    let totalClassesWithMarks = 0;
+
+    allMonthClasses.forEach((cls) => {
+      const period = extractClassPeriod(cls.className);
+      if (!byPeriod[period]) {
+        byPeriod[period] = {
+          period,
+          C: 0,
+          F: 0,
+          A: 0,
+          classesWithMarks: 0,
+          totalClasses: 0
+        };
+      }
+      byPeriod[period].totalClasses++;
+
+      let classHasAny = false;
+      (cls.students || []).forEach((st) => {
+        if (isStudentBlockedOnDate(st, summaryDay)) return;
+        const code = st.records?.[summaryDay] || '';
+        if (code === 'C') {
+          byPeriod[period].C++;
+          totalC++;
+          classHasAny = true;
+        } else if (code === 'F') {
+          byPeriod[period].F++;
+          totalF++;
+          classHasAny = true;
+        } else if (code === 'A') {
+          byPeriod[period].A++;
+          totalA++;
+          classHasAny = true;
+        }
+      });
+
+      if (classHasAny) {
+        byPeriod[period].classesWithMarks++;
+        totalClassesWithMarks++;
+      }
+    });
+
+    const periods = PERIOD_ORDER.filter((p) => byPeriod[p]).map((p) => byPeriod[p]);
+    return {
+      periods,
+      totals: {
+        C: totalC,
+        F: totalF,
+        A: totalA,
+        classesWithMarks: totalClassesWithMarks,
+        totalClasses: allMonthClasses.length
+      }
+    };
+  }, [allMonthClasses, summaryDay]);
 
   return (
     <div className="space-y-4">
@@ -405,16 +539,12 @@ export function MonthlyGridPage() {
 
           <button
             type="button"
-            onClick={handlePrintAllClasses}
-            disabled={!selectedMonth || months.length === 0 || loadingPrintAll}
+            onClick={() => setPrintModalOpen(true)}
+            disabled={!selectedMonth || months.length === 0 || classes.length === 0}
             className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
           >
-            {loadingPrintAll ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Printer className="w-4 h-4" />
-            )}
-            <span>{loadingPrintAll ? 'Preparando turmas...' : 'Imprimir Todas as Turmas'}</span>
+            <SlidersHorizontal className="w-4 h-4" />
+            <span>Imprimir Período / Turmas</span>
           </button>
         </div>
       </div>
@@ -521,6 +651,94 @@ export function MonthlyGridPage() {
           >
             Tentar novamente
           </button>
+        </div>
+      )}
+
+      {/* Painel: Presentes por Período no Dia Escolhido (no-print) */}
+      {selectedMonth && businessDays.length > 0 && (
+        <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Presentes por Período no Dia
+              </h2>
+              <p className="text-xs text-slate-500">
+                Escolha um dia do mês para ver o total de alunos presentes em cada período.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-bold text-slate-500">Dia:</label>
+              <select
+                value={summaryDay}
+                onChange={(e) => setSummaryDay(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+              >
+                {businessDays.map((d) => (
+                  <option key={d.date} value={d.date}>
+                    {d.label} ({d.weekday}){d.isNoClass ? ` — Sem aula` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {loadingAllMonth ? (
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 py-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Calculando presentes por período...</span>
+            </div>
+          ) : dailyPeriodSummary.periods.length === 0 ? (
+            <p className="text-xs text-slate-500">Sem dados carregados para este mês.</p>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              {dailyPeriodSummary.periods.map((p) => {
+                const Icon =
+                  p.period === 'Manhã'
+                    ? Sun
+                    : p.period === 'Tarde'
+                      ? Sunset
+                      : p.period === 'Noite'
+                        ? Moon
+                        : Clock;
+                return (
+                  <div
+                    key={p.period}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+                      <span>{p.period}</span>
+                      <Icon className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <p className="text-xl font-extrabold text-emerald-700 mt-1">
+                      {p.C}{' '}
+                      <span className="text-xs font-semibold text-slate-500">presentes</span>
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {p.F} F • {p.A} A • {p.classesWithMarks}/{p.totalClasses} turmas
+                    </p>
+                  </div>
+                );
+              })}
+
+              {/* Total Geral da Escola no Dia */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                <div className="flex items-center justify-between text-xs font-bold text-emerald-900">
+                  <span>Total Escola</span>
+                  <Users className="w-4 h-4 text-emerald-700" />
+                </div>
+                <p className="text-xl font-extrabold text-emerald-800 mt-1">
+                  {dailyPeriodSummary.totals.C}{' '}
+                  <span className="text-xs font-semibold text-emerald-700">presentes</span>
+                </p>
+                <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                  {dailyPeriodSummary.totals.F} F • {dailyPeriodSummary.totals.A} A •{' '}
+                  {dailyPeriodSummary.totals.classesWithMarks}/
+                  {dailyPeriodSummary.totals.totalClasses} turmas
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -858,12 +1076,12 @@ export function MonthlyGridPage() {
         </div>
       )}
 
-      {/* Template Unificado de Impressão A4 Paisagem (usado tanto para 1 turma quanto para todas as turmas) */}
-      {((printMode === 'all' && allClassesPrintData.length > 0) ||
+      {/* Template Unificado de Impressão A4 Paisagem (usado tanto para 1 turma quanto para seleção de período/turmas) */}
+      {((printMode === 'custom' && customPrintClasses.length > 0) ||
         (printMode === 'single' && gridData)) && (
         <div className="print-only">
-          {(printMode === 'all'
-            ? allClassesPrintData
+          {(printMode === 'custom'
+            ? customPrintClasses
             : [
                 {
                   className: selectedClass,
@@ -1047,6 +1265,16 @@ export function MonthlyGridPage() {
       )}
 
       {/* Modais */}
+      <PrintOptionsModal
+        open={printModalOpen}
+        monthLabel={formatMonthLabel(selectedMonth)}
+        classes={classes}
+        currentClassName={selectedClass}
+        loading={loadingPrintAll}
+        onClose={() => setPrintModalOpen(false)}
+        onConfirm={handleConfirmCustomPrint}
+      />
+
       <CertificateModal
         open={certModalOpen}
         className={selectedClass}
@@ -1054,7 +1282,10 @@ export function MonthlyGridPage() {
         defaultDate={defaultModalDate}
         noClassDays={noClassDays}
         onClose={() => setCertModalOpen(false)}
-        onSuccess={() => fetchGrid(selectedMonth, selectedClass)}
+        onSuccess={() => {
+          fetchGrid(selectedMonth, selectedClass);
+          fetchAllMonthClasses(selectedMonth);
+        }}
       />
 
       <NoClassDayModal
@@ -1065,6 +1296,7 @@ export function MonthlyGridPage() {
         onSuccess={async () => {
           await refreshNoClassDays();
           await fetchGrid(selectedMonth, selectedClass);
+          fetchAllMonthClasses(selectedMonth);
         }}
       />
 

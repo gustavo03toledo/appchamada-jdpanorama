@@ -167,6 +167,31 @@ export function normalizeText(text) {
 }
 
 /**
+ * Remove acentos e normaliza para maiúsculas.
+ */
+export function stripAccents(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+}
+
+/**
+ * Identifica o período da turma a partir do nome na Lista Piloto
+ * (ex: "1º ANO A MANHÃ" -> "Manhã", "2º ANO B TARDE" -> "Tarde").
+ */
+export function extractClassPeriod(className) {
+  const norm = stripAccents(className);
+  if (/\b(MANHA|MATUTINO)\b/.test(norm)) return 'Manhã';
+  if (/\b(TARDE|VESPERTINO)\b/.test(norm)) return 'Tarde';
+  if (/\b(NOITE|NOTURNO)\b/.test(norm)) return 'Noite';
+  if (/\bINTEGRAL\b/.test(norm)) return 'Integral';
+  return 'Outros';
+}
+
+export const PERIOD_ORDER = ['Manhã', 'Tarde', 'Noite', 'Integral', 'Outros'];
+
+/**
  * Regra de bloqueio de aluno movimentado (CONTEXT.md 4.2):
  * - Sem movCode -> liberado
  * - Com movCode e sem movDate -> bloqueado para qualquer data

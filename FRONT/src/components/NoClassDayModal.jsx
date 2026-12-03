@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { CalendarOff, X, Loader2, Building2, Users } from 'lucide-react';
+import { CalendarOff, X, Loader2, Building2, Users, AlertTriangle } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
-import { formatFullDateLabel, isWeekend } from '../utils/dateUtils';
+import { formatFullDateLabel, getNearestBusinessDay, getTodayIso, isWeekend } from '../utils/dateUtils';
 
 const QUICK_REASONS = [
   'Feriado',
@@ -20,12 +20,14 @@ export function NoClassDayModal({
   onSuccess
 }) {
   const { toast } = useToast();
+  const [selectedDate, setSelectedDate] = useState(date || getNearestBusinessDay(getTodayIso()));
   const [reason, setReason] = useState('');
   const [scope, setScope] = useState('TURMA');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (open) {
+      setSelectedDate(date || getNearestBusinessDay(getTodayIso()));
       setReason('');
       setScope(className ? 'TURMA' : 'GERAL');
     }
@@ -33,23 +35,27 @@ export function NoClassDayModal({
 
   if (!open) return null;
 
-  const weekend = isWeekend(date);
+  const weekend = selectedDate ? isWeekend(selectedDate) : false;
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!reason.trim()) {
-      toast.warning('Informe o motivo do Dia Sem Aula.');
+    if (!selectedDate) {
+      toast.warning('Escolha a data do Dia Sem Aula.');
       return;
     }
     if (weekend) {
-      toast.warning('Fins de semana já não possuem aula.');
+      toast.warning('Fins de semana já não possuem aula. Escolha um dia útil.');
+      return;
+    }
+    if (!reason.trim()) {
+      toast.warning('Informe o motivo do Dia Sem Aula.');
       return;
     }
 
     setSubmitting(true);
     try {
       const res = await api.setNoClassDay({
-        date,
+        date: selectedDate,
         reason: reason.trim(),
         scope,
         className: scope === 'TURMA' ? className : ''
@@ -76,7 +82,7 @@ export function NoClassDayModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+        className="bg-white w-full sm:max-w-md max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
       >
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -85,7 +91,9 @@ export function NoClassDayModal({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900">Marcar Dia Sem Aula</h2>
-              <p className="text-xs text-slate-500 font-medium">{formatFullDateLabel(date)}</p>
+              <p className="text-xs text-slate-500 font-medium">
+                {selectedDate ? formatFullDateLabel(selectedDate) : 'Escolha o dia'}
+              </p>
             </div>
           </div>
           <button
@@ -99,7 +107,27 @@ export function NoClassDayModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto">
+          {/* Escolha da Data */}
+          <div>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Dia sem aula
+            </label>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+              required
+            />
+            {weekend && (
+              <p className="mt-1.5 text-xs font-semibold text-amber-800 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Essa data cai em fim de semana (já não há aula). Escolha um dia útil.</span>
+              </p>
+            )}
+          </div>
+
           {/* Escopo */}
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-2">
@@ -177,7 +205,7 @@ export function NoClassDayModal({
           </button>
           <button
             type="submit"
-            disabled={submitting || weekend || !reason.trim()}
+            disabled={submitting || weekend || !selectedDate || !reason.trim()}
             className="w-full sm:w-auto px-5 py-3 sm:py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
