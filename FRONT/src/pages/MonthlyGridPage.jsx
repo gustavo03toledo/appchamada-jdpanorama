@@ -351,30 +351,6 @@ export function MonthlyGridPage() {
 
   return (
     <div className="space-y-4">
-      {/* Cabeçalho exclusivo para Impressão de 1 Turma (A4 Paisagem) */}
-      <div className={`${printMode === 'all' ? 'hidden' : 'print-only'} border-b-2 border-slate-900 pb-2 mb-3`}>
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
-              EM Jardim Panorama — Controle de Frequência Escolar
-            </p>
-            <h1 className="text-base font-extrabold text-slate-950 leading-tight mt-0.5">
-              TURMA: {selectedClass} &nbsp;•&nbsp; {formatMonthLabel(selectedMonth).toUpperCase()}
-            </h1>
-          </div>
-          <div className="text-right text-[9px] text-slate-700">
-            <p className="font-bold">Emitido em: {formatDateBr(getTodayIso())}</p>
-            <p>
-              Legenda:{' '}
-              <strong className="text-emerald-800">C</strong> = Presença &nbsp;|&nbsp;{' '}
-              <strong className="text-red-700">F</strong> = Falta &nbsp;|&nbsp;{' '}
-              <strong className="text-blue-700">A</strong> = Atestado &nbsp;|&nbsp; Cinza =
-              Movimentado &nbsp;|&nbsp; Amarelo = Sem Aula
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* Cabeçalho e Controles Desktop (ocultos na impressão) */}
       <div className="no-print flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div>
@@ -647,9 +623,9 @@ export function MonthlyGridPage() {
         </div>
       )}
 
-      {/* Tabela Mensal Completa (Desktop + Impressão A4 Paisagem de 1 turma) */}
+      {/* Tabela Mensal Interativa (Desktop — oculta na impressão pois usa o template A4 unificado abaixo) */}
       {gridData && !loadingGrid && (
-        <div className={printMode === 'all' ? 'print:hidden space-y-4' : 'space-y-4'}>
+        <div className="no-print space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs print-table">
@@ -879,23 +855,30 @@ export function MonthlyGridPage() {
             </div>
           </div>
 
-          {/* Rodapé de assinaturas exclusivo da impressão */}
-          <div className="print-only mt-5 pt-4 grid grid-cols-2 gap-12 text-center text-[9px] text-slate-700 print-avoid-break">
-            <div>
-              <div className="border-t border-slate-500 pt-1">Professor(a) Responsável</div>
-            </div>
-            <div>
-              <div className="border-t border-slate-500 pt-1">Secretaria / Direção Escolar</div>
-            </div>
-          </div>
         </div>
       )}
 
-      {/* Bloco exclusivo para Impressão em Lote de TODAS as turmas do mês (1 turma por página A4 paisagem) */}
-      {printMode === 'all' && allClassesPrintData.length > 0 && (
+      {/* Template Unificado de Impressão A4 Paisagem (usado tanto para 1 turma quanto para todas as turmas) */}
+      {((printMode === 'all' && allClassesPrintData.length > 0) ||
+        (printMode === 'single' && gridData)) && (
         <div className="print-only">
-          {allClassesPrintData.map((clsData, clsIdx) => {
-            const isLast = clsIdx === allClassesPrintData.length - 1;
+          {(printMode === 'all'
+            ? allClassesPrintData
+            : [
+                {
+                  className: selectedClass,
+                  businessDays: businessDays,
+                  students: computedStudents.map((st) => ({
+                    ...st,
+                    records: st.mergedRecords,
+                    totals: st.computedTotals
+                  })),
+                  certificates: certificates,
+                  noClassDays: monthNoClassDays
+                }
+              ]
+          ).map((clsData, clsIdx, list) => {
+            const isLast = clsIdx === list.length - 1;
             const clsDays = clsData.businessDays || [];
             const clsStudents = clsData.students || [];
             const clsCerts = clsData.certificates || [];
@@ -919,8 +902,8 @@ export function MonthlyGridPage() {
                     </div>
                     <div className="text-right text-[9px] text-slate-700">
                       <p className="font-bold">
-                        Emitido em: {formatDateBr(getTodayIso())} &nbsp;|&nbsp; Turma {clsIdx + 1}/
-                        {allClassesPrintData.length}
+                        Emitido em: {formatDateBr(getTodayIso())}
+                        {list.length > 1 ? ` | Turma ${clsIdx + 1}/${list.length}` : ''}
                       </p>
                       <p>
                         Legenda:{' '}
