@@ -36,7 +36,9 @@ import {
   formatNoClassScopeLabel,
   getMonthKeyFromDate,
   getNearestBusinessDay,
+  getStudentKey,
   getTodayIso,
+  isAeeClass,
   isStudentBlockedOnDate,
   PERIOD_ORDER
 } from '../utils/dateUtils';
@@ -168,7 +170,7 @@ export function MonthlyGridPage() {
     setLoadingAllMonth(true);
     try {
       const res = await api.getAllMonthAttendance(monthKey);
-      const list = res?.classes || [];
+      const list = (res?.classes || []).filter((c) => !isAeeClass(c.className));
       setAllMonthClasses(list);
       return list;
     } catch {
@@ -197,9 +199,10 @@ export function MonthlyGridPage() {
       let absences = 0;
       let certificates = 0;
       const mergedRecords = {};
+      const stKey = getStudentKey(st);
 
       for (const d of days) {
-        const key = `${st.name}__${d.date}`;
+        const key = `${stKey}__${d.date}`;
         const val =
           pendingEdits[key] !== undefined
             ? pendingEdits[key]
@@ -212,6 +215,7 @@ export function MonthlyGridPage() {
 
       return {
         ...st,
+        studentKey: stKey,
         mergedRecords,
         computedTotals: { presences, absences, certificates }
       };
@@ -281,7 +285,7 @@ export function MonthlyGridPage() {
   function handleCellClick(student, day) {
     if (day.isNoClass || isStudentBlockedOnDate(student, day.date)) return;
 
-    const key = `${student.name}__${day.date}`;
+    const key = `${getStudentKey(student)}__${day.date}`;
     const original = student.records?.[day.date] || '';
     const current = pendingEdits[key] !== undefined ? pendingEdits[key] : original;
     const next = nextCycleCode(current);
@@ -300,16 +304,17 @@ export function MonthlyGridPage() {
   async function handleSaveEdits() {
     if (dirtyCount === 0 || saving || !gridData) return;
 
-    const studentByName = {};
+    const studentByKey = {};
     gridData.students.forEach((st) => {
-      studentByName[st.name] = st;
+      studentByKey[getStudentKey(st)] = st;
     });
 
     const updates = Object.entries(pendingEdits).map(([key, status]) => {
-      const [studentName, date] = key.split('__');
+      const [stKey, date] = key.split('__');
+      const st = studentByKey[stKey];
       return {
-        studentNumber: studentByName[studentName]?.number,
-        studentName,
+        studentNumber: st?.number,
+        studentName: st?.name,
         date,
         status
       };
@@ -834,16 +839,17 @@ export function MonthlyGridPage() {
               </div>
             ) : (
               filteredStudents.map((st) => {
-                const isExpanded = expandedStudentName === st.name;
+                const stKey = st.studentKey || getStudentKey(st);
+                const isExpanded = expandedStudentName === stKey;
                 return (
                   <div
-                    key={`mob_${st.number}_${st.name}`}
+                    key={`mob_${stKey}`}
                     className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden"
                   >
                     <button
                       type="button"
                       onClick={() =>
-                        setExpandedStudentName((prev) => (prev === st.name ? '' : st.name))
+                        setExpandedStudentName((prev) => (prev === stKey ? '' : stKey))
                       }
                       className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left active:bg-slate-50 transition"
                     >
@@ -886,7 +892,7 @@ export function MonthlyGridPage() {
                         <div className="grid grid-cols-5 gap-1.5">
                           {businessDays.map((day) => {
                             const blocked = isStudentBlockedOnDate(st, day.date);
-                            const key = `${st.name}__${day.date}`;
+                            const key = `${st.studentKey || getStudentKey(st)}__${day.date}`;
                             const isDirty = pendingEdits[key] !== undefined;
                             const code = st.mergedRecords[day.date] || '';
 
@@ -1053,7 +1059,7 @@ export function MonthlyGridPage() {
 
                           {businessDays.map((day) => {
                             const blocked = isStudentBlockedOnDate(st, day.date);
-                            const key = `${st.name}__${day.date}`;
+                            const key = `${st.studentKey || getStudentKey(st)}__${day.date}`;
                             const isDirty = pendingEdits[key] !== undefined;
                             const code = st.mergedRecords[day.date] || '';
 

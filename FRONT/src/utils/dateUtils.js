@@ -192,6 +192,22 @@ export function extractClassPeriod(className) {
 export const PERIOD_ORDER = ['Manhã', 'Tarde', 'Noite', 'Integral', 'Outros'];
 
 /**
+ * Verifica se o nome da turma é AEE (com ou sem parênteses, case-insensitive).
+ */
+export function isAeeClass(className) {
+  if (!className) return false;
+  return /\bAEE\b/i.test(stripAccents(className));
+}
+
+/**
+ * Gera chave única combinando número e nome do aluno (suporta reingresso com mesmo nome em números diferentes).
+ */
+export function getStudentKey(student) {
+  if (!student) return '';
+  return `${Number(student.number) || 0}::${normalizeText(student.name)}`;
+}
+
+/**
  * Regra de bloqueio de aluno movimentado (CONTEXT.md 4.2):
  * - Sem movCode -> liberado
  * - Com movCode e sem movDate -> bloqueado para qualquer data

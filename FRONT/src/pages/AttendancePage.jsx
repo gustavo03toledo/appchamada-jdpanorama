@@ -30,6 +30,7 @@ import {
   formatNoClassScopeLabel,
   getMonthKeyFromDate,
   getNearestBusinessDay,
+  getStudentKey,
   getTodayIso,
   isStudentBlockedOnDate,
   isWeekend,
@@ -124,7 +125,7 @@ export function AttendancePage() {
         const dayMap = {};
 
         list.forEach((st) => {
-          dayMap[st.name] = st.records?.[targetDate] || '';
+          dayMap[getStudentKey(st)] = st.records?.[targetDate] || '';
         });
 
         setStudents(list);
@@ -173,7 +174,7 @@ export function AttendancePage() {
         blocked++;
         return;
       }
-      const val = draftStatuses[st.name] || '';
+      const val = draftStatuses[getStudentKey(st)] || '';
       if (val === 'C') C++;
       else if (val === 'F') F++;
       else if (val === 'A') A++;
@@ -215,9 +216,10 @@ export function AttendancePage() {
 
   function handleToggleStatus(student, code) {
     if (isDayLocked || isStudentBlockedOnDate(student, selectedDate)) return;
+    const key = getStudentKey(student);
     setDraftStatuses((prev) => ({
       ...prev,
-      [student.name]: prev[student.name] === code ? '' : code
+      [key]: prev[key] === code ? '' : code
     }));
   }
 
@@ -232,9 +234,10 @@ export function AttendancePage() {
         ignored++;
         return;
       }
+      const key = getStudentKey(st);
       // Preserva quem já tem Atestado ('A') para não sobrescrever acidentalmente
-      if (next[st.name] === 'A') return;
-      next[st.name] = 'C';
+      if (next[key] === 'A') return;
+      next[key] = 'C';
       marked++;
     });
 
@@ -254,7 +257,7 @@ export function AttendancePage() {
       .map((st) => ({
         studentNumber: st.number,
         studentName: st.name,
-        status: draftStatuses[st.name] || ''
+        status: draftStatuses[getStudentKey(st)] || ''
       }));
 
     setSaving(true);
@@ -511,7 +514,7 @@ export function AttendancePage() {
         <div className="space-y-2">
           {visibleStudents.map((st) => {
             const blocked = isStudentBlockedOnDate(st, selectedDate);
-            const currentCode = draftStatuses[st.name] || '';
+            const currentCode = draftStatuses[getStudentKey(st)] || '';
 
             return (
               <div

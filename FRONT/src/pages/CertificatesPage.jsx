@@ -21,6 +21,7 @@ import {
   formatMonthLabel,
   getMonthKeyFromDate,
   getNearestBusinessDay,
+  getStudentKey,
   getTodayIso,
   isStudentBlockedOnDate,
   previewCertificatePeriod
@@ -32,7 +33,7 @@ export function CertificatesPage() {
 
   // Estado do formulário de novo atestado
   const [formClassName, setFormClassName] = useState('');
-  const [formStudentName, setFormStudentName] = useState('');
+  const [formStudentKey, setFormStudentKey] = useState('');
   const [startDate, setStartDate] = useState(() => getNearestBusinessDay(getTodayIso()));
   const [daysCount, setDaysCount] = useState(1);
   const [note, setNote] = useState('');
@@ -62,19 +63,20 @@ export function CertificatesPage() {
   // Atualiza aluno selecionado ao trocar a turma
   useEffect(() => {
     if (formStudents.length === 0) {
-      setFormStudentName('');
+      setFormStudentKey('');
       return;
     }
-    const stillExists = formStudents.some((s) => s.name === formStudentName);
+    const stillExists = formStudents.some((s) => getStudentKey(s) === formStudentKey);
     if (!stillExists) {
       const firstActive = formStudents.find((s) => !isStudentBlockedOnDate(s, startDate));
-      setFormStudentName(firstActive ? firstActive.name : formStudents[0].name);
+      const initial = firstActive || formStudents[0];
+      setFormStudentKey(initial ? getStudentKey(initial) : '');
     }
-  }, [formStudents, formStudentName, startDate]);
+  }, [formStudents, formStudentKey, startDate]);
 
   const selectedStudent = useMemo(
-    () => formStudents.find((s) => s.name === formStudentName) || null,
-    [formStudents, formStudentName]
+    () => formStudents.find((s) => getStudentKey(s) === formStudentKey) || null,
+    [formStudents, formStudentKey]
   );
 
   // Prévia inteligente em tempo real
@@ -307,8 +309,8 @@ export function CertificatesPage() {
               Aluno
             </label>
             <select
-              value={formStudentName}
-              onChange={(e) => setFormStudentName(e.target.value)}
+              value={formStudentKey}
+              onChange={(e) => setFormStudentKey(e.target.value)}
               disabled={formStudents.length === 0}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
@@ -316,12 +318,15 @@ export function CertificatesPage() {
               {formStudents.length === 0 ? (
                 <option value="">Nenhum aluno na turma</option>
               ) : (
-                formStudents.map((st) => (
-                  <option key={st.name} value={st.name}>
-                    {st.number}. {st.name}
-                    {st.movLabel ? ` (${st.movLabel})` : ''}
-                  </option>
-                ))
+                formStudents.map((st) => {
+                  const stKey = getStudentKey(st);
+                  return (
+                    <option key={stKey} value={stKey}>
+                      {st.number}. {st.name}
+                      {st.movLabel ? ` (${st.movLabel})` : ''}
+                    </option>
+                  );
+                })
               )}
             </select>
           </div>

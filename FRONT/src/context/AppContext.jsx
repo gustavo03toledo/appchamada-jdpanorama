@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { useToast } from './ToastContext';
+import { isAeeClass } from '../utils/dateUtils';
 
 const STORAGE_KEY = 'chamada_escolar_cache_v1';
 
@@ -30,7 +31,9 @@ export function AppProvider({ children }) {
 
   const [config, setConfig] = useState(cached?.config || null);
   const [months, setMonths] = useState(cached?.months || []);
-  const [classes, setClasses] = useState(cached?.classes || []);
+  const [classes, setClasses] = useState(() =>
+    (cached?.classes || []).filter((c) => !isAeeClass(c.name))
+  );
   const [noClassDays, setNoClassDays] = useState(cached?.noClassDays || []);
   const [lastSyncedAt, setLastSyncedAt] = useState(cached?.lastSyncedAt || '');
 
@@ -59,7 +62,7 @@ export function AppProvider({ children }) {
       setSyncError('');
       try {
         const pilotData = await api.syncPilot();
-        const nextClasses = pilotData?.classes || [];
+        const nextClasses = (pilotData?.classes || []).filter((c) => !isAeeClass(c.name));
         const syncedAt = pilotData?.syncedAt || new Date().toISOString();
 
         setClasses(nextClasses);
@@ -153,7 +156,7 @@ export function AppProvider({ children }) {
 
         if (cancelled) return;
 
-        const loadedClasses = pilotCached?.classes || [];
+        const loadedClasses = (pilotCached?.classes || []).filter((c) => !isAeeClass(c.name));
         const syncedAt = pilotCached?.syncedAt || cfg?.lastSyncAt || '';
 
         setConfig(cfg);

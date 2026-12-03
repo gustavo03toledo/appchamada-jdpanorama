@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import {
   formatDateBr,
+  getStudentKey,
   isStudentBlockedOnDate,
   previewCertificatePeriod
 } from '../utils/dateUtils';
@@ -18,7 +19,7 @@ export function CertificateModal({
   onSuccess
 }) {
   const { toast } = useToast();
-  const [selectedStudentName, setSelectedStudentName] = useState('');
+  const [selectedStudentKey, setSelectedStudentKey] = useState('');
   const [startDate, setStartDate] = useState(defaultDate || '');
   const [daysCount, setDaysCount] = useState(1);
   const [note, setNote] = useState('');
@@ -31,13 +32,14 @@ export function CertificateModal({
       setNote('');
       // Seleciona automaticamente o primeiro aluno ativo na data se nenhum estiver selecionado
       const firstActive = students.find((s) => !isStudentBlockedOnDate(s, defaultDate));
-      setSelectedStudentName(firstActive ? firstActive.name : students[0]?.name || '');
+      const initial = firstActive || students[0] || null;
+      setSelectedStudentKey(initial ? getStudentKey(initial) : '');
     }
   }, [open, defaultDate, students]);
 
   const selectedStudent = useMemo(
-    () => students.find((s) => s.name === selectedStudentName) || null,
-    [students, selectedStudentName]
+    () => students.find((s) => getStudentKey(s) === selectedStudentKey) || null,
+    [students, selectedStudentKey]
   );
 
   const preview = useMemo(
@@ -136,17 +138,20 @@ export function CertificateModal({
               Aluno
             </label>
             <select
-              value={selectedStudentName}
-              onChange={(e) => setSelectedStudentName(e.target.value)}
+              value={selectedStudentKey}
+              onChange={(e) => setSelectedStudentKey(e.target.value)}
               className="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               required
             >
-              {students.map((st) => (
-                <option key={st.name} value={st.name}>
-                  {st.number}. {st.name}
-                  {st.movLabel ? ` (${st.movLabel})` : ''}
-                </option>
-              ))}
+              {students.map((st) => {
+                const stKey = getStudentKey(st);
+                return (
+                  <option key={stKey} value={stKey}>
+                    {st.number}. {st.name}
+                    {st.movLabel ? ` (${st.movLabel})` : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
 

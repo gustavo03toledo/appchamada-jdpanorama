@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -6,14 +6,20 @@ import {
   ChevronRight,
   RefreshCw,
   AlertCircle,
-  Calendar
+  Calendar,
+  CheckCircle2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { api } from '../services/api';
 import { ClassCardsSkeleton } from '../components/Skeletons';
 import {
   extractClassPeriod,
   formatFullDateLabel,
+  getMonthKeyFromDate,
   getNearestBusinessDay,
+  isAeeClass,
+  isStudentBlockedOnDate,
+  normalizeText,
   PERIOD_ORDER
 } from '../utils/dateUtils';
 
@@ -21,6 +27,7 @@ export function ClassesPage() {
   const navigate = useNavigate();
   const {
     classes,
+    months,
     initialLoading,
     syncingPilot,
     syncError,
@@ -29,8 +36,57 @@ export function ClassesPage() {
 
   const [search, setSearch] = useState('');
   const [periodFilter, setPeriodFilter] = useState('ALL');
+  const [todaySummaryByClass, setTodaySummaryByClass] = useState({});
 
   const suggestedDate = useMemo(() => getNearestBusinessDay(), []);
+  const currentMonthKey = useMemo(() => getMonthKeyFromDate(suggestedDate), [suggestedDate]);
+  const monthExists = useMemo(
+    () => months.some((m) => m.monthKey === currentMonthKey),
+    [months, currentMonthKey]
+  );
+
+  // Busca em background quantos presentes cada turma já tem hoje (sem travar a tela inicial)
+  useEffect(() => {
+    if (!monthExists || !currentMonthKey) {
+      setTodaySummaryByClass({});
+      return;
+    }
+
+    let cancelled = false;
+    api
+      .getAllMonthAttendance(currentMonthKey)
+      .then((res) => {
+        if (cancelled) return;
+        const map = {};
+        (res?.classes || []).forEach((cls) => {
+          if (isAeeClass(cls.className)) return;
+          let C = 0;
+          let F = 0;
+          let A = 0;
+          (cls.students || []).forEach((st) => {
+            if (isStudentBlockedOnDate(st, suggestedDate)) return;
+            const code = st.records?.[suggestedDate] || '';
+            if (code === 'C') C++;
+            else if (code === 'F') F++;
+            else if (code === 'A') A++;
+          });
+          map[normalizeText(cls.className)] = {
+            C,
+            F,
+            A,
+            done: C + F + A > 0
+          };
+        });
+        setTodaySummaryByClass(map);
+      })
+      .catch(() => {
+        // Silencioso: não atrapalha a tela inicial se falhar
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [monthExists, currentMonthKey, suggestedDate]);
 
   const availablePeriods = useMemo(() => {
     const set = new Set();
@@ -41,6 +97,7 @@ export function ClassesPage() {
   const filteredClasses = useMemo(() => {
     const q = search.trim().toLowerCase();
     return classes.filter((cls) => {
+      if (isAeeClass(cls.name)) return false;
       if (periodFilter !== 'ALL' && extractClassPeriod(cls.name) !== periodFilter) {
         return false;
       }
@@ -159,6 +216,7 @@ export function ClassesPage() {
           {filteredClasses.map((cls) => {
             const period = extractClassPeriod(cls.name);
             const activeCount = Math.max(0, (cls.studentCount || 0) - (cls.movedCount || 0));
+            const todayInfo = todaySummaryByClass[normalizeText(cls.name)];
 
             return (
               <button
@@ -184,11 +242,22 @@ export function ClassesPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-emerald-700">{activeCount} ativos</span>
-                  <span className="text-slate-400 font-medium">
-                    {cls.studentCount} total
-                    {cls.movedCount > 0 ? ` • ${cls.movedCount} mov.` : ''}
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                  {todayInfo?.done ? (
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {todayInfo.C} {todayInfo.C === 1 ? 'presente' : 'presentes'}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-slate-500">{activeCount} ativos</span>
+                  )}
+
+                  <span className="text-slate-400 font-medium truncate">
+                    {todayInfo?.done
+                      ? `${todayInfo.F}F • ${todayInfo.A}A`
+                      : `${cls.studentCount} total${cls.movedCount > 0 ? ` • ${cls.movedCount} mov.` : ''}`}
                   </span>
                 </div>
               </button>
