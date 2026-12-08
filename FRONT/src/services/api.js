@@ -109,6 +109,8 @@ export const api = {
     requestPost('createMonth', { monthKey, ...options }),
   syncMonthStudents: (monthKey) =>
     requestPost('syncMonthStudents', { monthKey }),
+  repairMonthFromPilot: (monthKey, options = {}) =>
+    requestPost('repairMonthFromPilot', { monthKey, ...options }),
 
   // Frequência / Chamada
   getAttendance: (monthKey, className) =>

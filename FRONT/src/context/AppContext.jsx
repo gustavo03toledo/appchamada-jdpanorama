@@ -174,8 +174,13 @@ export function AppProvider({ children }) {
           lastSyncedAt: syncedAt
         });
 
-        // Sincronização automática da Lista Piloto em background (não bloqueia a UI)
-        syncPilotNow({ silent: true });
+        // Sincronização automática da Lista Piloto em background apenas se a última sync tiver > 30 minutos
+        // (evita congestionar o servidor do Apps Script a cada abertura de tela; o botão Atualizar continua imediato)
+        const lastSyncMs = syncedAt ? Date.parse(syncedAt) : 0;
+        const staleMs = 30 * 60 * 1000;
+        if (!lastSyncMs || Date.now() - lastSyncMs > staleMs) {
+          syncPilotNow({ silent: true });
+        }
       } catch (err) {
         if (cancelled) return;
         setInitialLoading(false);

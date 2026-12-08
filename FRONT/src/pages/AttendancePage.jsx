@@ -269,10 +269,14 @@ export function AttendancePage() {
         records
       });
 
-      setSavedStatuses({ ...draftStatuses });
-      toast.success(
-        `Chamada salva (${res?.savedCount ?? records.length} registros em ${formatDateBr(selectedDate)}).`
-      );
+      if (records.length > 0 && res?.savedCount === 0) {
+        toast.warning('Nenhum registro foi gravado. Verifique se os alunos estão liberados nesta data.');
+      } else {
+        setSavedStatuses({ ...draftStatuses });
+        toast.success(
+          `Chamada salva (${res?.savedCount ?? records.length} registros em ${formatDateBr(selectedDate)}).`
+        );
+      }
     } catch (err) {
       toast.error(err.message || 'Erro ao salvar a chamada.');
     } finally {
